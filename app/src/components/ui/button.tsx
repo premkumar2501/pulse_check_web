@@ -10,9 +10,11 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantClasses: Record<ButtonVariant, string> = {
   contained: "bg-primary text-white hover:bg-primary/90",
-  outlined: "border border-primary bg-transparent text-primary hover:bg-primary/10",
+  outlined:
+    "border border-primary bg-transparent text-primary hover:bg-primary/10",
   disabled: "cursor-not-allowed bg-gray-200 text-gray-500",
-  canceled: "border border-gray-300 bg-transparent text-gray-700 hover:bg-gray-100",
+  canceled:
+    "border border-gray-300 bg-transparent text-gray-700 hover:bg-gray-100",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
