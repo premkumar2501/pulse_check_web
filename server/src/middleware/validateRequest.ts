@@ -23,6 +23,7 @@ export function validateRequest<TSchema extends z.ZodType>(
     const result = schema.safeParse(req.body);
 
     if (!result.success) {
+      console.log(result.error, "RESULT")
       respondWithValidationErrors(res, result.error.issues);
       return;
     }

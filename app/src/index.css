@@ -36,9 +36,40 @@
   --radius-sm: 0.25rem;
 }
 
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   font-family: var(--font-sans);
   background-color: var(--background);
   color: var(--heading);
-  transition: background-color 0.2s, color 0.2s
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.hero-glow {
+  background: radial-gradient(
+    circle,
+    rgba(196, 181, 253, 0.42) 0%,
+    rgba(224, 231, 255, 0.2) 45%,
+    transparent 72%
+  );
+  filter: blur(1px);
+}
+
+.auth-page {
+  background:
+    radial-gradient(ellipse at 10% 10%, rgba(221, 214, 254, 0.65), transparent 38%),
+    radial-gradient(ellipse at 90% 90%, rgba(219, 234, 254, 0.7), transparent 35%),
+    #f8f9ff;
+}
+
+.auth-aside {
+  background:
+    radial-gradient(ellipse at 80% 10%, rgba(167, 139, 250, 0.3), transparent 42%),
+    linear-gradient(145deg, #21164c 0%, #3b2383 52%, #5b38ad 100%);
 }
