@@ -51,6 +51,149 @@ body {
   transition: background-color 0.2s, color 0.2s;
 }
 
+.status-banner {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  gap: 0.875rem;
+  border: 1px solid;
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.status-banner-icon {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid currentColor;
+  border-radius: 9999px;
+  font-size: 1rem;
+}
+
+.status-banner-operational,
+.status-label-operational {
+  color: #166534;
+}
+
+.status-banner-operational {
+  border-color: #86efac;
+  background: #dcfce7;
+}
+
+.status-banner-warning,
+.status-label-warning {
+  color: #92400e;
+}
+
+.status-banner-warning {
+  border-color: #fcd34d;
+  background: #fef3c7;
+}
+
+.status-banner-danger,
+.status-label-danger {
+  color: #991b1b;
+}
+
+.status-banner-danger {
+  border-color: #fca5a5;
+  background: #fee2e2;
+}
+
+.status-banner-neutral,
+.status-label-neutral {
+  color: #374151;
+}
+
+.status-banner-neutral {
+  border-color: #d1d5db;
+  background: #f3f4f6;
+}
+
+.status-day {
+  height: 2rem;
+  min-width: 0;
+  flex: 1 1 0%;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: none;
+}
+
+.status-day:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+.status-day-operational,
+.status-legend-swatch.status-day-operational {
+  border: 1px solid #15803d;
+  background-color: #16a34a;
+}
+
+.status-day-degraded,
+.status-legend-swatch.status-day-degraded {
+  border: 1px solid #92400e;
+  background-color: #fef3c7;
+  background-image: repeating-linear-gradient(
+    135deg,
+    #b45309 0,
+    #b45309 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+.status-day-outage,
+.status-legend-swatch.status-day-outage {
+  border: 1px solid #991b1b;
+  background-color: #b91c1c;
+  background-image: radial-gradient(circle, #fff 0 1px, transparent 1.5px);
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.status-day-no-data,
+.status-legend-swatch.status-day-no-data {
+  border: 1px solid #9ca3af;
+  background-color: #f9fafb;
+  background-image: repeating-linear-gradient(
+    135deg,
+    #9ca3af 0,
+    #9ca3af 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+.status-day-paused {
+  filter: grayscale(1);
+}
+
+.status-legend-swatch {
+  display: inline-block;
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: 0 0 auto;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
 .hero-glow {
   background: radial-gradient(
     circle,

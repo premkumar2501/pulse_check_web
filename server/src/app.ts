@@ -8,15 +8,33 @@ import router from "./routes"
 export const app = express();
 app.use(helmet());
 
-app.use(cors({
-    origin: "*",
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Authorization", "Content-Type"],
-    maxAge: 600
-}))
+const apiCors = cors({
+  origin: "*",
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Authorization", "Content-Type"],
+  maxAge: 600,
+});
+const publicStatusCors = cors({
+  origin: "*",
+  methods: ["GET"],
+  allowedHeaders: ["If-None-Match"],
+  exposedHeaders: ["ETag", "Cache-Control", "Retry-After"],
+  credentials: false,
+  maxAge: 600,
+});
+app.use((req, res, next) => {
+  if (
+    req.path === "/api/public/status" ||
+    req.path.startsWith("/api/public/status/")
+  ) {
+    publicStatusCors(req, res, next);
+    return;
+  }
+  apiCors(req, res, next);
+});
 
 app.use(express.json({
-    limit: "200kp"
+    limit: "200kb"
 }))
 app.use("/api", router)
 app.use((_req, _res, next) => next(new HttpError(404, "Route not found")))

@@ -77,10 +77,20 @@ export const errorHandler: ErrorRequestHandler = (
     return;
   }
 
-  console.error(
-    "Unhandled API error:",
-    error instanceof Error ? error.name : "Unknown error",
-  );
+  if (process.env.NODE_ENV === "production") {
+    console.error(
+      "Unhandled API error:",
+      error instanceof Error ? error.name : "Unknown error",
+    );
+  } else if (error instanceof Error) {
+    console.error("Unhandled API error:", {
+      name: error.name,
+      message: error.message,
+      stack: error.stack,
+    });
+  } else {
+    console.error("Unhandled API error:", error);
+  }
   res
     .status(500)
     .json({ status: "error", message: "An unexpected error occurred." });

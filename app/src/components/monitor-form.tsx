@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Button, Callout, Text, TextField } from "@radix-ui/themes";
 import { ApiError } from "../lib/apiClient";
+import { ChannelPicker } from "./alert-channels";
 import {
   type Monitor,
   type MonitorAssertion,
@@ -21,7 +22,8 @@ const monitorIntervals = [60, 300, 900, 1800] as const;
 interface MonitorFormProps {
   monitor?: Monitor;
   onCancel: () => void;
-  onSubmit: (input: MonitorWriteInput) => Promise<void>;
+  onSubmit: (input: MonitorWriteInput, channelIds: string[]) => Promise<void>;
+  saveBlocked?: boolean;
 }
 
 const fieldClass =
@@ -119,6 +121,7 @@ export function MonitorForm({
   monitor,
   onCancel,
   onSubmit,
+  saveBlocked = false,
 }: MonitorFormProps) {
   const [name, setName] = useState(monitor?.name ?? "");
   const [url, setUrl] = useState(monitor?.url ?? "");
@@ -149,8 +152,8 @@ export function MonitorForm({
   const [retryBeforeFail, setRetryBeforeFail] = useState(
     monitor?.retryBeforeFail ?? true,
   );
-  const [alertChannels, setAlertChannels] = useState(
-    monitor?.alertChannels.join(", ") ?? "",
+  const [alertChannels, setAlertChannels] = useState<string[]>(
+    monitor?.alertChannels ?? [],
   );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -184,10 +187,6 @@ export function MonitorForm({
           .split(",")
           .map((tag) => tag.trim().toLowerCase())
           .filter(Boolean),
-        alertChannels: alertChannels
-          .split(",")
-          .map((id) => id.trim())
-          .filter(Boolean),
         headers: parseHeaders(headers),
         assertions: parseAssertions(assertions),
         ...(method === "POST" || method === "PUT" || method === "PATCH"
@@ -198,14 +197,12 @@ export function MonitorForm({
       if ((input.tags?.length ?? 0) > 10) {
         throw new Error("A monitor can have at most 10 tags.");
       }
-      if (
-        input.alertChannels?.some((id) => !/^[\da-f]{24}$/i.test(id))
-      ) {
-        throw new Error("Alert channel IDs must be valid 24-character ObjectIds.");
+      if (alertChannels.length > 10) {
+        throw new Error("A monitor can have at most 10 alert channels.");
       }
 
       setSaving(true);
-      await onSubmit(input);
+      await onSubmit(input, alertChannels);
     } catch (submitError) {
       setError(errorMessage(submitError));
     } finally {
@@ -223,6 +220,7 @@ export function MonitorForm({
         </Callout.Root>
       )}
 
+      <fieldset disabled={saveBlocked} className="space-y-5 disabled:opacity-70">
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block space-y-1.5 sm:col-span-2">
           <Text as="span" size="2" weight="medium">Monitor name</Text>
@@ -342,6 +340,12 @@ export function MonitorForm({
         </label>
       </div>
 
+      <ChannelPicker
+        selected={alertChannels}
+        onChange={setAlertChannels}
+        disabled={saveBlocked || saving}
+      />
+
       <details className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
         <summary className="cursor-pointer text-sm font-semibold text-slate-800">
           Advanced request settings
@@ -392,20 +396,9 @@ export function MonitorForm({
             </Text>
           </label>
 
-          <label className="block space-y-1.5">
-            <Text as="span" size="2" weight="medium">Alert channel IDs</Text>
-            <TextField.Root
-              size="3"
-              placeholder="ObjectId, ObjectId (comma-separated)"
-              value={alertChannels}
-              onChange={(event) => setAlertChannels(event.target.value)}
-            />
-            <Text as="p" size="1" color="gray">
-              Optional. Enter existing alert channel IDs.
-            </Text>
-          </label>
         </div>
       </details>
+      </fieldset>
 
       <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
         <Button
@@ -420,10 +413,10 @@ export function MonitorForm({
         </Button>
         <Button
           type="submit"
-          disabled={saving}
+          disabled={saving || saveBlocked}
           className="!cursor-pointer !bg-violet-700 hover:!bg-violet-800"
         >
-          {saving ? "Saving..." : monitor ? "Save changes" : "Create monitor"}
+          {saving ? "Saving..." : saveBlocked ? "Retry channel assignment above" : monitor ? "Save changes" : "Create monitor"}
         </Button>
       </div>
     </form>

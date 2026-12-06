@@ -6,9 +6,15 @@
   "scripts": {
     "dev": "nodemon",
     "dev:worker": "tsx watch src/workers/check.worker.ts",
+    "dev:notify-worker": "tsx watch src/workers/notification.worker.ts",
+    "dev:rollup-worker": "tsx watch src/workers/rollup.worker.ts",
+    "dev:backfill-rollups": "tsx src/scripts/backfill-rollups.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "start:worker": "node dist/workers/check.worker.js"
+    "start:worker": "node dist/workers/check.worker.js",
+    "start:notify-worker": "node dist/workers/notification.worker.js",
+    "start:rollup-worker": "node dist/workers/rollup.worker.js",
+    "backfill:rollups": "node dist/scripts/backfill-rollups.js"
   },
   "keywords": [],
   "author": "",
@@ -23,6 +29,7 @@
     "ioredis": "^6.1.1",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.2",
+    "nodemailer": "^10.6.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -31,6 +38,7 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
     "nodemon": "^3.1.14",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"

@@ -66,7 +66,6 @@ async function processCheck(
           lastResponseMs: outcome.responseMs,
           nextCheckAt,
           consecutiveFailures: 0,
-          status: "up",
         },
         $inc: { consecutiveSuccesses: 1 },
       }
@@ -80,12 +79,12 @@ async function processCheck(
         $inc: { consecutiveFailures: 1 },
       };
 
-  await Monitor.findOneAndUpdate(
+  const updatedMonitor = await Monitor.findOneAndUpdate(
     { _id: monitor._id, isPaused: false },
     update,
-    { runValidators: true },
+    { runValidators: true, returnDocument: "after" },
   );
-  await onCheckCompleted(monitor, outcome);
+  if (updatedMonitor) await onCheckCompleted(updatedMonitor, outcome);
 
   console.info(
     JSON.stringify({

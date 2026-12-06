@@ -2,8 +2,19 @@ import { Router } from "express";
 import userRouter from "./user.route";
 import authRouter from "./auth.route";
 import monitorRouter from "./monitor.routes.js";
+import monitorStatsRouter from "./monitorStats.routes.js";
+import incidentRouter from "./incident.routes.js";
+import alertChannelRouter from "./alertChannel.routes.js";
+import statusPageRouter from "./statusPage.routes.js";
+import publicStatusRouter from "./publicStatus.routes.js";
 
 const router = Router();
+
+router.use(incidentRouter);
+router.use(alertChannelRouter);
+router.use("/status-pages", statusPageRouter);
+router.use("/public/status", publicStatusRouter);
+router.use("/monitors", monitorStatsRouter);
 
 const routes = [
   {

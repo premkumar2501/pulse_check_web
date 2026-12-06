@@ -157,6 +157,13 @@ async function requestResult<T>(
     }
   }
 
+  if (response.status === 401 && authenticated) {
+    clearTokens();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("pulse-check-auth-expired"));
+    }
+  }
+
   return decodeResponse<T>(response);
 }
 
@@ -196,6 +203,19 @@ export const apiClient = {
       path,
       {
         method: "PATCH",
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      },
+      options,
+    ),
+  put: <T>(
+    path: string,
+    body?: unknown,
+    options?: { authenticated?: boolean },
+  ) =>
+    request<T>(
+      path,
+      {
+        method: "PUT",
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       },
       options,

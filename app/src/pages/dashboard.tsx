@@ -9,8 +9,11 @@ import {
 } from "@radix-ui/themes";
 import { Link, useNavigate } from "react-router-dom";
 import { MonitorForm } from "../components/monitor-form";
+import { WorkspaceNavigation } from "../components/workspace-navigation";
 import { useAuth } from "../context/useAuth";
 import { ApiError } from "../lib/apiClient";
+import { formatAbsoluteTime, formatRelativeTime } from "../lib/monitorFormatters";
+import { alertChannelsApi } from "../lib/alertChannelsApi";
 import {
   monitorApi,
   type Monitor,
@@ -46,12 +49,6 @@ function errorMessage(error: unknown): string {
     : "Unable to reach the server. Check your connection and try again.";
 }
 
-function formatDate(value?: string): string {
-  if (!value) return "Not checked yet";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Not checked yet" : date.toLocaleString();
-}
-
 function formatInterval(seconds: number): string {
   if (seconds % 3600 === 0) return `Every ${seconds / 3600} hours`;
   if (seconds % 60 === 0) return `Every ${seconds / 60} min`;
@@ -80,9 +77,12 @@ export function Dashboard() {
   const [workingMonitorId, setWorkingMonitorId] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingMonitor, setEditingMonitor] = useState<Monitor | undefined>();
+  const [pendingChannelAssignment, setPendingChannelAssignment] = useState<{
+    monitorId: string;
+    channelIds: string[];
+  } | null>(null);
+  const [assignmentError, setAssignmentError] = useState("");
   const [loadingEditor, setLoadingEditor] = useState(false);
-  const [detailMonitor, setDetailMonitor] = useState<Monitor | null>(null);
-  const [loadingDetails, setLoadingDetails] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Monitor | null>(null);
   const [deleteError, setDeleteError] = useState("");
 
@@ -152,12 +152,16 @@ export function Dashboard() {
 
   const openCreate = () => {
     setEditingMonitor(undefined);
+    setPendingChannelAssignment(null);
+    setAssignmentError("");
     setEditorOpen(true);
     setError("");
   };
 
   const openEdit = async (monitor: Monitor) => {
     setError("");
+    setPendingChannelAssignment(null);
+    setAssignmentError("");
     setLoadingEditor(true);
     try {
       const fullMonitor = await monitorApi.get(monitor._id);
@@ -170,32 +174,60 @@ export function Dashboard() {
     }
   };
 
-  const openDetails = async (monitor: Monitor) => {
-    setDetailMonitor(null);
-    setLoadingDetails(true);
-    setError("");
-    try {
-      setDetailMonitor(await monitorApi.get(monitor._id));
-    } catch (loadError) {
-      setError(errorMessage(loadError));
-    } finally {
-      setLoadingDetails(false);
-    }
-  };
-
-  const saveMonitor = async (input: MonitorWriteInput) => {
-    if (editingMonitor) {
-      await monitorApi.update(editingMonitor._id, input);
-      setNotice("Monitor updated.");
-    } else {
-      await monitorApi.create(input);
-      setNotice("Monitor created and added to your workspace.");
-      updateFilters((current) => ({ ...current, page: 1 }));
-    }
+  const finishMonitorSave = (isNew: boolean) => {
+    setPendingChannelAssignment(null);
+    setAssignmentError("");
     setEditorOpen(false);
     setEditingMonitor(undefined);
-    if (editingMonitor) reloadMonitors();
-    else setRefreshVersion((version) => version + 1);
+    setNotice(isNew ? "Monitor created and alert channels attached." : "Monitor updated.");
+    if (isNew) updateFilters((current) => ({ ...current, page: 1 }));
+    else reloadMonitors();
+  };
+
+  const saveMonitor = async (
+    input: MonitorWriteInput,
+    channelIds: string[],
+  ) => {
+    const isNew = !editingMonitor;
+    const savedMonitor = editingMonitor
+      ? await monitorApi.update(editingMonitor._id, input)
+      : await monitorApi.create(input);
+    try {
+      await alertChannelsApi.setForMonitor(savedMonitor._id, channelIds);
+    } catch (assignmentFailure: unknown) {
+      setPendingChannelAssignment({
+        monitorId: savedMonitor._id,
+        channelIds,
+      });
+      setEditingMonitor({ ...savedMonitor, alertChannels: channelIds });
+      setAssignmentError(errorMessage(assignmentFailure));
+      throw new Error(
+        "The monitor was saved, but alert channel assignment failed. Use Retry to attach the channels; the monitor will not be created again.",
+        { cause: assignmentFailure },
+      );
+    }
+    finishMonitorSave(isNew);
+  };
+
+  const retryChannelAssignment = async () => {
+    if (!pendingChannelAssignment) return;
+    setWorkingMonitorId(pendingChannelAssignment.monitorId);
+    setAssignmentError("");
+    try {
+      await alertChannelsApi.setForMonitor(
+        pendingChannelAssignment.monitorId,
+        pendingChannelAssignment.channelIds,
+      );
+      setPendingChannelAssignment(null);
+      setEditorOpen(false);
+      setEditingMonitor(undefined);
+      setNotice("Alert channels attached to the monitor.");
+      reloadMonitors();
+    } catch (assignmentFailure: unknown) {
+      setAssignmentError(errorMessage(assignmentFailure));
+    } finally {
+      setWorkingMonitorId("");
+    }
   };
 
   const changeMonitorState = async (monitor: Monitor) => {
@@ -245,20 +277,23 @@ export function Dashboard() {
   return (
     <main className="min-h-screen bg-[#f7f8fc]">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
           <Link to="/" className="flex items-center gap-2 text-lg font-bold tracking-tight text-slate-900">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-700 text-sm text-white">P</span>
             Pulse<span className="-ml-2 text-violet-700">Check</span>
           </Link>
-          <Button
-            variant="soft"
-            color="gray"
-            onClick={handleSignOut}
-            disabled={signingOut}
-            className="!cursor-pointer"
-          >
-            {signingOut ? "Signing out..." : "Sign out"}
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <WorkspaceNavigation />
+            <Button
+              variant="soft"
+              color="gray"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              className="!cursor-pointer"
+            >
+              {signingOut ? "Signing out..." : "Sign out"}
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -444,7 +479,7 @@ export function Dashboard() {
                     <button
                       type="button"
                       className="min-w-0 flex-1 text-left"
-                      onClick={() => void openDetails(monitor)}
+                      onClick={() => navigate(`/dashboard/monitors/${encodeURIComponent(monitor._id)}`)}
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="max-w-full truncate text-base font-semibold text-slate-900">
@@ -463,7 +498,9 @@ export function Dashboard() {
                             ? "No response time yet"
                             : `${monitor.lastResponseMs} ms`}
                         </span>
-                        <span>Last check: {formatDate(monitor.lastCheckedAt)}</span>
+                        <span title={formatAbsoluteTime(monitor.lastCheckedAt)}>
+                          Last check: {formatRelativeTime(monitor.lastCheckedAt)}
+                        </span>
                       </div>
                       {monitor.tags.length > 0 && (
                         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -482,11 +519,10 @@ export function Dashboard() {
                       <Button
                         variant="soft"
                         color="gray"
-                        onClick={() => void openDetails(monitor)}
-                        disabled={loadingDetails}
+                        onClick={() => navigate(`/dashboard/monitors/${encodeURIComponent(monitor._id)}`)}
                         className="!cursor-pointer"
                       >
-                        Details
+                        Results
                       </Button>
                       <Button
                         variant="soft"
@@ -566,6 +602,8 @@ export function Dashboard() {
           if (!open) {
             setEditorOpen(false);
             setEditingMonitor(undefined);
+            setPendingChannelAssignment(null);
+            setAssignmentError("");
           }
         }}
       >
@@ -574,85 +612,34 @@ export function Dashboard() {
           <Dialog.Description size="2" mb="4" color="gray">
             Configure the endpoint, schedule, expected response, and request options.
           </Dialog.Description>
+          {pendingChannelAssignment && (
+            <Callout.Root color="amber" className="mb-4">
+              <Callout.Text>
+                The monitor has been saved, but its alert channels were not attached.
+                {assignmentError && <span className="mt-1 block">{assignmentError}</span>}
+                <Button
+                  type="button"
+                  onClick={() => void retryChannelAssignment()}
+                  disabled={workingMonitorId === pendingChannelAssignment.monitorId}
+                  className="!mt-2 !min-h-11 !cursor-pointer !bg-amber-800 hover:!bg-amber-900"
+                >
+                  {workingMonitorId === pendingChannelAssignment.monitorId ? "Retrying…" : "Retry channel assignment"}
+                </Button>
+              </Callout.Text>
+            </Callout.Root>
+          )}
           <MonitorForm
             key={editingMonitor?._id ?? "new-monitor"}
             monitor={editingMonitor}
+            saveBlocked={pendingChannelAssignment !== null}
             onCancel={() => {
               setEditorOpen(false);
               setEditingMonitor(undefined);
+              setPendingChannelAssignment(null);
+              setAssignmentError("");
             }}
             onSubmit={saveMonitor}
           />
-        </Dialog.Content>
-      </Dialog.Root>
-
-      <Dialog.Root
-        open={detailMonitor !== null || loadingDetails}
-        onOpenChange={(open) => {
-          if (!open) setDetailMonitor(null);
-        }}
-      >
-        <Dialog.Content maxWidth="640px">
-          <Dialog.Title>{detailMonitor?.name ?? "Monitor details"}</Dialog.Title>
-          <Dialog.Description size="2" mb="4" color="gray">
-            Configuration and latest check information.
-          </Dialog.Description>
-          {loadingDetails ? (
-            <p className="py-6 text-sm text-slate-500">Loading monitor details...</p>
-          ) : detailMonitor ? (
-            <div className="max-h-[65vh] space-y-5 overflow-y-auto pr-1">
-              <div className="flex flex-wrap gap-2">
-                <Badge color={statusColor[detailMonitor.status]} variant="soft">
-                  {detailMonitor.status}
-                </Badge>
-                <Badge color="gray" variant="outline">{detailMonitor.method}</Badge>
-                <Badge color="gray" variant="outline">
-                  {formatInterval(detailMonitor.intervalSec)}
-                </Badge>
-              </div>
-              <DetailField label="URL" value={detailMonitor.url} />
-              <div className="grid gap-4 sm:grid-cols-2">
-                <DetailField label="Timeout" value={`${detailMonitor.timeoutMs} ms`} />
-                <DetailField
-                  label="Expected status"
-                  value={detailMonitor.expectedStatus.join(", ")}
-                />
-                <DetailField
-                  label="Last checked"
-                  value={formatDate(detailMonitor.lastCheckedAt)}
-                />
-                <DetailField
-                  label="Last response"
-                  value={
-                    detailMonitor.lastResponseMs === undefined
-                      ? "—"
-                      : `${detailMonitor.lastResponseMs} ms`
-                  }
-                />
-              </div>
-              {detailMonitor.tags.length > 0 && (
-                <DetailField label="Tags" value={detailMonitor.tags.join(", ")} />
-              )}
-              <ConfigBlock title="Headers" value={detailMonitor.headers} />
-              {detailMonitor.body !== undefined && (
-                <ConfigBlock title="Request body" value={detailMonitor.body} />
-              )}
-              <ConfigBlock title="Assertions" value={detailMonitor.assertions} />
-              {detailMonitor.alertChannels.length > 0 && (
-                <DetailField
-                  label="Alert channels"
-                  value={detailMonitor.alertChannels.join(", ")}
-                />
-              )}
-            </div>
-          ) : null}
-          <div className="mt-6 flex justify-end">
-            <Dialog.Close>
-              <Button variant="soft" color="gray" className="!cursor-pointer">
-                Close
-              </Button>
-            </Dialog.Close>
-          </div>
         </Dialog.Content>
       </Dialog.Root>
 
@@ -720,31 +707,6 @@ function SummaryCard({
       <p className={`mt-3 inline-flex max-w-full truncate rounded-lg px-2.5 py-1.5 text-sm font-semibold ${accentClass}`}>
         {value}
       </p>
-    </div>
-  );
-}
-
-function DetailField({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="mt-1 break-all text-sm text-slate-800">{value}</p>
-    </div>
-  );
-}
-
-function ConfigBlock({ title, value }: { title: string; value: unknown }) {
-  const content =
-    typeof value === "string" ? value : JSON.stringify(value, null, 2);
-
-  return (
-    <div>
-      <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
-        {title}
-      </p>
-      <pre className="max-h-48 overflow-auto rounded-xl bg-slate-950 p-4 text-xs leading-5 text-slate-100">
-        {content || "—"}
-      </pre>
     </div>
   );
 }

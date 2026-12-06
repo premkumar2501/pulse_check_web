@@ -45,6 +45,7 @@ export const createMonitorSchema = z
   .partial({
     method: true,
     headers: true,
+    body: true,
     intervalSec: true,
     timeoutMs: true,
     expectedStatus: true,

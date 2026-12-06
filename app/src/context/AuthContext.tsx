@@ -14,6 +14,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(() => Boolean(apiClient.getTokens()));
 
   useEffect(() => {
+    const handleExpiredSession = () => {
+      apiClient.clearTokens();
+      setUser(null);
+      setLoading(false);
+    };
+    window.addEventListener("pulse-check-auth-expired", handleExpiredSession);
+    return () => {
+      window.removeEventListener(
+        "pulse-check-auth-expired",
+        handleExpiredSession,
+      );
+    };
+  }, []);
+
+  useEffect(() => {
     if (!apiClient.getTokens()) return;
 
     let active = true;
