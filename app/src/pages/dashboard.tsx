@@ -41,6 +41,7 @@ const statusColor: Record<
   down: "red",
   degraded: "orange",
   paused: "gray",
+  maintenance: "gray",
 };
 
 function errorMessage(error: unknown): string {
@@ -355,6 +356,7 @@ export function Dashboard() {
                 <option value="down">Down</option>
                 <option value="degraded">Degraded</option>
                 <option value="paused">Paused</option>
+                <option value="maintenance">Maintenance</option>
               </select>
             </label>
             <label className="space-y-1.5">

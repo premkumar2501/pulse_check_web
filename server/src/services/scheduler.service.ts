@@ -49,6 +49,13 @@ async function addImmediateJob(monitorId: string): Promise<void> {
 }
 
 /**
+ * Enqueues or replaces the immediate check for an active monitor.
+ */
+export async function enqueueImmediateCheck(monitorId: string): Promise<void> {
+  await addImmediateJob(monitorId);
+}
+
+/**
  * Creates a repeatable schedule and an immediate first check for a monitor.
  */
 export async function scheduleMonitor(monitor: MonitorDocument): Promise<void> {

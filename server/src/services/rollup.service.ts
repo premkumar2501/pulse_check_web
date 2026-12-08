@@ -147,6 +147,7 @@ export async function rollupHour(hourStart: Date): Promise<RollupResult> {
       }
     : {};
   const pipeline: PipelineStage[] = [
+    // Only observed checks form rollups; missing buckets are not synthetic failures.
     { $match: { checkedAt: { $gte: bucketStart, $lt: hourEnd } } },
     {
       $group: {

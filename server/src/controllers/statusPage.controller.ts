@@ -18,12 +18,7 @@ import {
   statusPageSlugAvailableQuerySchema,
   statusPageUpdateSchema,
 } from "../validators/statusPage.schema.js";
-
-function getOwnerId(req: Request): string {
-  const ownerId = req.user?.id;
-  if (!ownerId) throw new HttpError(401, "Authentication required.");
-  return ownerId;
-}
+import { getOwnerId } from "../utils/getOwnerId.js";
 
 function getPageId(req: Request): string {
   return statusPageIdParamSchema.parse(req.params).id;
@@ -51,11 +46,7 @@ const detail = catchAsync(async (req, res) => {
 const update = catchAsync(async (req, res) => {
   statusPageEmptyQuerySchema.parse(req.query);
   const input = statusPageUpdateSchema.parse(req.body);
-  const page = await updateStatusPage(
-    getOwnerId(req),
-    getPageId(req),
-    input,
-  );
+  const page = await updateStatusPage(getOwnerId(req), getPageId(req), input);
   sendSuccess(res, page, "Status page updated.");
 });
 

@@ -24,7 +24,6 @@ export const incidentSchema = new Schema(
       type: Schema.Types.ObjectId,
       ref: "Monitor",
       required: true,
-      index: true,
     },
     owner: {
       type: Schema.Types.ObjectId,

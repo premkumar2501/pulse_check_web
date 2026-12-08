@@ -22,12 +22,7 @@ import {
   setMonitorAlertChannelsSchema,
   updateAlertChannelSchema,
 } from "../validators/alertChannel.schema.js";
-
-function getOwnerId(req: Request): string {
-  const ownerId = req.user?.id;
-  if (!ownerId) throw new HttpError(401, "Authentication required.");
-  return ownerId;
-}
+import { getOwnerId } from "../utils/getOwnerId.js";
 
 function getChannelId(req: Request): string {
   const parsed = alertChannelIdParamSchema.safeParse(req.params);

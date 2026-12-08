@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Types, type PipelineStage } from "mongoose";
 import { CheckResult } from "../models/checkResult.model.js";
 import { Incident } from "../models/incident.model.js";
+import { MaintenanceWindow } from "../models/maintenanceWindow.model.js";
 import { Monitor } from "../models/monitor.model.js";
 import { Rollup } from "../models/rollup.model.js";
 import { StatusPage } from "../models/statusPage.model.js";
@@ -16,8 +17,10 @@ import {
   type PublicComponentInput,
   type PublicIncidentInput,
   type PublicResolvedIncidentInput,
+  type PublicScheduledMaintenanceInput,
   type PublicStatusPayload,
 } from "../utils/statusPage.js";
+import { getWindowStatus } from "../utils/intervals.js";
 import { assertValidStatusSlug } from "../utils/slug.js";
 import type {
   StatusPageComponentInput,
@@ -50,6 +53,13 @@ interface PublicIncidentRecord {
   startedAt: Date;
   resolvedAt?: Date;
   durationSec?: number;
+}
+
+interface PublicMaintenanceWindowRecord {
+  title: string;
+  monitors: Types.ObjectId[];
+  startsAt: Date;
+  endsAt: Date;
 }
 
 interface PublicCacheEntry {
@@ -166,6 +176,22 @@ function writeCache(
 /** Removes a public payload from the process cache after page edits/deletion. */
 export function invalidatePublicStatusCache(slug: string): void {
   publicCache.delete(slug);
+}
+
+/**
+ * Invalidates cached public pages containing any of the supplied monitors.
+ */
+export async function invalidatePublicStatusCacheForMonitors(
+  monitorIds: readonly Types.ObjectId[],
+): Promise<void> {
+  if (monitorIds.length === 0) return;
+  const pages = await StatusPage.find({
+    "components.monitor": { $in: monitorIds },
+  })
+    .select("slug -_id")
+    .maxTimeMS(5000)
+    .lean();
+  for (const page of pages) invalidatePublicStatusCache(page.slug);
 }
 
 /**
@@ -338,6 +364,7 @@ async function buildCachedPublicStatus(
   const currentHourStart = hourBucketStart(now);
   const firstDay = new Date(todayStart.getTime() - (showDays - 1) * DAY_MS);
   const incidentFrom = new Date(now.getTime() - 14 * DAY_MS);
+  const maintenanceUntil = new Date(now.getTime() + 14 * DAY_MS);
 
   const monitorQuery =
     monitorIds.length === 0
@@ -439,12 +466,31 @@ async function buildCachedPublicStatus(
           .sort({ startedAt: -1 })
           .maxTimeMS(5000)
           .lean<PublicIncidentRecord[]>();
+  const maintenanceQuery =
+    monitorIds.length === 0
+      ? Promise.resolve([] as PublicMaintenanceWindowRecord[])
+      : MaintenanceWindow.find({
+          owner: page.owner,
+          monitors: { $in: monitorIds },
+          startsAt: { $lte: maintenanceUntil },
+          endsAt: { $gt: now },
+        })
+          .select("title monitors startsAt endsAt -_id")
+          .maxTimeMS(5000)
+          .lean<PublicMaintenanceWindowRecord[]>();
 
-  const [monitors, dailyRollups, todayRollups, incidents] = await Promise.all([
+  const [
+    monitors,
+    dailyRollups,
+    todayRollups,
+    incidents,
+    maintenanceWindows,
+  ] = await Promise.all([
     monitorQuery,
     dailyQuery,
     todayQuery,
     incidentQuery,
+    maintenanceQuery,
   ]);
   const monitorById = new Map(
     monitors.map((monitor) => [monitor._id.toString(), monitor]),
@@ -466,6 +512,11 @@ async function buildCachedPublicStatus(
 
   const sortedPageComponents = [...components].sort(
     (left, right) => left.order - right.order,
+  );
+  const activeMaintenanceMonitorIds = new Set(
+    maintenanceWindows
+      .filter((window) => getWindowStatus(window, now) === "active")
+      .flatMap((window) => window.monitors.map(String)),
   );
   const publicComponents: PublicComponentInput[] = sortedPageComponents
     .map((component) => {
@@ -500,7 +551,12 @@ async function buildCachedPublicStatus(
       const result: PublicComponentInput = {
         componentId: component._id.toString(),
         displayName: component.displayName,
-        monitorStatus: monitor?.status ?? "unknown",
+        monitorStatus:
+          monitor &&
+          activeMaintenanceMonitorIds.has(monitorId) &&
+          !monitor.isPaused
+            ? "maintenance"
+            : monitor?.status ?? "unknown",
         isPaused: monitor?.isPaused ?? false,
         totalChecks,
         successChecks,
@@ -550,6 +606,26 @@ async function buildCachedPublicStatus(
     }
   }
 
+  const scheduledMaintenance: PublicScheduledMaintenanceInput[] =
+    maintenanceWindows.flatMap((window) => {
+      const componentNames = window.monitors.flatMap((monitorId) => {
+        const id = monitorId.toString();
+        if (!allowedMonitorIds.has(id)) return [];
+        const component = componentByMonitor.get(id);
+        return component ? [component.componentName] : [];
+      });
+      if (componentNames.length === 0) return [];
+      const status = getWindowStatus(window, now);
+      if (status === "completed") return [];
+      return [{
+        title: window.title,
+        componentNames,
+        startsAt: window.startsAt,
+        endsAt: window.endsAt,
+        status,
+      }];
+    });
+
   return buildPublicStatusPayload({
     page: {
       title: page.title,
@@ -562,6 +638,7 @@ async function buildCachedPublicStatus(
     components: publicComponents,
     activeIncidents,
     recentIncidents,
+    scheduledMaintenance,
     generatedAt: now,
   });
 }

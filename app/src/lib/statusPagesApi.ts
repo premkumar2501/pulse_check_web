@@ -5,12 +5,14 @@ export type ComponentStatus =
   | "degraded"
   | "down"
   | "paused"
+  | "maintenance"
   | "unknown";
 export type OverallStatus =
   | "operational"
   | "degraded"
   | "partial_outage"
   | "major_outage"
+  | "under_maintenance"
   | "no_data";
 export type PublicDayStatus =
   | "operational"
@@ -79,6 +81,13 @@ export interface PublicStatusPayload {
       uptimePct: number | null;
       status: PublicDayStatus;
     }>;
+  }>;
+  scheduledMaintenance: Array<{
+    title: string;
+    componentNames: string[];
+    startsAt: string;
+    endsAt: string;
+    status: "upcoming" | "active";
   }>;
   activeIncidents: Array<{
     id: string;

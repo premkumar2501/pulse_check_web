@@ -75,7 +75,7 @@ export const monitorSchema = new Schema(
     retryBeforeFail: { type: Boolean, default: true, required: true },
     status: {
       type: String,
-      enum: ["pending", "up", "down", "degraded", "paused"],
+      enum: ["pending", "up", "down", "degraded", "paused", "maintenance"],
       default: "pending",
       required: true,
     },

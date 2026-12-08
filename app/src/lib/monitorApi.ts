@@ -1,7 +1,13 @@
 import { apiClient } from "./apiClient";
 
 export type MonitorMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
-export type MonitorStatus = "pending" | "up" | "down" | "degraded" | "paused";
+export type MonitorStatus =
+  | "pending"
+  | "up"
+  | "down"
+  | "degraded"
+  | "paused"
+  | "maintenance";
 
 export interface MonitorAssertion {
   type: "bodyContains" | "jsonPath" | "maxResponseMs" | "header";

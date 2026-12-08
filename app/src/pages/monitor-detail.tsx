@@ -51,7 +51,7 @@ function formatMilliseconds(value: number | undefined): string {
 }
 
 function formatUptime(value: number | undefined): string {
-  return value === undefined ? "—" : `${value.toFixed(2)}%`;
+  return value === undefined ? "—" : `${value?.toFixed(2)}%`;
 }
 
 function PageHeader() {

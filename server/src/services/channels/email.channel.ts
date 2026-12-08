@@ -37,6 +37,7 @@ export const emailChannel: ChannelSender<EmailChannelConfig> = {
       });
     } catch (error: unknown) {
       if (error instanceof ChannelDeliveryError) throw error;
+      console.error(error, "EMAIL SEND ERROR")
       throw new ChannelDeliveryError("Email delivery failed.");
     }
   },

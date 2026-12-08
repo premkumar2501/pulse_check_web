@@ -14,7 +14,14 @@ test("daily and overall status derivation follows configured thresholds", () => 
   assert.equal(derivePublicDayStatus(94.9), "outage");
   assert.equal(deriveComponentStatus("pending", false), "unknown");
   assert.equal(deriveComponentStatus("up", true), "paused");
+  assert.equal(deriveComponentStatus("maintenance", false), "maintenance");
   assert.equal(deriveOverallStatus(["operational", "paused"]), "operational");
+  assert.equal(deriveOverallStatus(["maintenance", "down"]), "major_outage");
+  assert.equal(
+    deriveOverallStatus(["maintenance", "paused"]),
+    "under_maintenance",
+  );
+  assert.equal(deriveOverallStatus(["maintenance"]), "under_maintenance");
   assert.equal(deriveOverallStatus(["down", "down"]), "major_outage");
   assert.equal(
     deriveOverallStatus(["down", "operational"]),
@@ -44,6 +51,16 @@ test("public payload is allow-listed and emits exactly the requested day count",
     showUptimeDays: 30 as const,
     monitorUrl: "https://internal.example.test",
   };
+  const scheduledMaintenance = {
+    title: "Database maintenance",
+    componentNames: ["Payments"],
+    startsAt: new Date("2025-03-04T08:00:00.000Z"),
+    endsAt: new Date("2025-03-04T09:00:00.000Z"),
+    status: "upcoming" as const,
+    monitorId: "private-monitor-id-should-not-appear",
+    url: "https://internal.example.test/private",
+    description: "PRIVATE_MAINTENANCE_DESCRIPTION",
+  };
   const poisonedIncident = {
     componentId: "public-component-id",
     componentName: "Payments",
@@ -58,6 +75,7 @@ test("public payload is allow-listed and emits exactly the requested day count",
     components: [component],
     activeIncidents: [poisonedIncident],
     recentIncidents: [],
+    scheduledMaintenance: [scheduledMaintenance],
     generatedAt,
   });
   const serialized = JSON.stringify(payload);
@@ -71,4 +89,15 @@ test("public payload is allow-listed and emits exactly the requested day count",
   assert.equal(serialized.includes("INTERNAL_INCIDENT_TEXT_SHOULD_NOT_APPEAR"), false);
   assert.equal(serialized.includes("internal-incident-id-should-not-appear"), false);
   assert.equal(serialized.includes("private incident note"), false);
+  assert.deepEqual(payload.scheduledMaintenance, [
+    {
+      title: "Database maintenance",
+      componentNames: ["Payments"],
+      startsAt: "2025-03-04T08:00:00.000Z",
+      endsAt: "2025-03-04T09:00:00.000Z",
+      status: "upcoming",
+    },
+  ]);
+  assert.equal(serialized.includes("private-monitor-id-should-not-appear"), false);
+  assert.equal(serialized.includes("PRIVATE_MAINTENANCE_DESCRIPTION"), false);
 });

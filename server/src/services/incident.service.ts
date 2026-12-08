@@ -13,6 +13,7 @@ import type {
 } from "../validators/incident.schema.js";
 import type { CheckOutcome } from "./check.service.js";
 import { decideTransition } from "./incident-policy.js";
+import { isMonitorInMaintenance } from "./maintenance.service.js";
 import {
   notifyIncidentOpened,
   notifyIncidentResolved,
@@ -242,8 +243,22 @@ export async function onCheckCompleted(
 ): Promise<void> {
   try {
     if (monitor.isPaused) return;
+    if (await isMonitorInMaintenance(monitor._id)) return;
 
     const activeIncident = await getActiveIncident(monitor);
+    if (activeIncident && monitor.status !== "down") {
+      const restoredMonitor = await Monitor.findOneAndUpdate(
+        {
+          _id: monitor._id,
+          isPaused: false,
+          activeIncident: activeIncident._id,
+        },
+        { $set: { status: "down" } },
+        { runValidators: true, returnDocument: "after" },
+      );
+      if (!restoredMonitor) return;
+      monitor.status = "down";
+    }
     const transition = decideTransition({
       hasActiveIncident: activeIncident !== null,
       consecutiveFailures: monitor.consecutiveFailures,

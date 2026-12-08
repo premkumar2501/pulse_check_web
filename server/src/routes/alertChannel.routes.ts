@@ -19,4 +19,7 @@ router.get("/alert-channels/:id", alertChannelController.detail);
 router.patch("/alert-channels/:id", alertChannelController.update);
 router.delete("/alert-channels/:id", alertChannelController.remove);
 
+// New router
+router.post("/create", alertChannelController.create);
+
 export default router;

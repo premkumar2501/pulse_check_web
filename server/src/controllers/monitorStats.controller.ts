@@ -20,12 +20,7 @@ import {
   getMonitorSummary,
   getMonitorSparklines,
 } from "../services/stats.service.js";
-
-function getOwnerId(req: Request): string {
-  const ownerId = req.user?.id;
-  if (!ownerId) throw new HttpError(401, "Authentication required.");
-  return ownerId;
-}
+import { getOwnerId } from "../utils/getOwnerId.js";
 
 function parseMonitorId(
   req: Request,

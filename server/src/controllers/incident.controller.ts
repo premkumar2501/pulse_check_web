@@ -17,12 +17,7 @@ import {
   listIncidentsQuerySchema,
   monitorIncidentParamSchema,
 } from "../validators/incident.schema.js";
-
-function getOwnerId(req: Request): string {
-  const ownerId = req.user?.id;
-  if (!ownerId) throw new HttpError(401, "Authentication required.");
-  return ownerId;
-}
+import { getOwnerId } from "../utils/getOwnerId.js";
 
 function getIncidentId(req: Request): string {
   const parsed = incidentIdParamSchema.safeParse(req.params);

@@ -14,6 +14,7 @@ import {
   wasResolvedAnnounced,
 } from "./notification-policy.js";
 import { sendChannel } from "./channels/sendChannel.js";
+import { shouldSuppressMaintenanceAlerts } from "./maintenance.service.js";
 
 const configSelect = "+config.webhookUrl +config.url +config.secret";
 
@@ -116,6 +117,10 @@ export async function deliverNotification(
   }
   if (monitor.isPaused) {
     await writeSkippedLog(channel.owner, channelId, job, "monitor in maintenance");
+    return;
+  }
+  if (await shouldSuppressMaintenanceAlerts(monitor._id)) {
+    await writeSkippedLog(channel.owner, channelId, job, "maintenance");
     return;
   }
 

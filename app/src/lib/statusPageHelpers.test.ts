@@ -32,6 +32,7 @@ test("relative time and duration helpers produce readable labels", () => {
 
 test("status mappings include semantic labels and distinguishable day styles", () => {
   assert.equal(getBannerConfig("major_outage").label, "Major outage");
+  assert.equal(getBannerConfig("under_maintenance").label, "Under maintenance");
   assert.equal(getDaySegmentStyle("degraded").label, "Degraded");
   assert.notEqual(
     getDaySegmentStyle("degraded").className,

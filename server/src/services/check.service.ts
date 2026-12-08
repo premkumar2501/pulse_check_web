@@ -56,6 +56,7 @@ export interface CheckOutcome {
 function toCheckAssertions(
   assertions: MonitorDocument["assertions"],
 ): CheckAssertion[] {
+  console.log(assertions, "ASSERTIONS")
   return assertions.map((assertion) => {
     const type = assertion.type;
     const operator = assertion.operator;

@@ -125,6 +125,7 @@ function createPreviewPayload(form: EditorForm): PublicStatusPayload {
     },
     overallStatus: components.length ? "operational" : "no_data",
     components,
+    scheduledMaintenance: [],
     activeIncidents: [],
     recentIncidents: [],
     generatedAt: now.toISOString(),

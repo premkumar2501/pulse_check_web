@@ -50,6 +50,11 @@ const statusDetails: Record<
     icon: "Ⅱ",
     classes: "border-slate-300 bg-slate-100 text-slate-800",
   },
+  maintenance: {
+    label: "Maintenance",
+    icon: "◷",
+    classes: "border-violet-200 bg-violet-50 text-violet-800",
+  },
 };
 
 export function StatusBadge({ status }: { status: MonitorStatus }) {

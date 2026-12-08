@@ -31,6 +31,11 @@ const componentStatusLabels: Record<
   },
   down: { label: "Down", icon: "×", className: "status-label-danger" },
   paused: { label: "Paused", icon: "Ⅱ", className: "status-label-neutral" },
+  maintenance: {
+    label: "Maintenance",
+    icon: "◷",
+    className: "status-label-neutral",
+  },
   unknown: {
     label: "Unknown",
     icon: "?",
@@ -376,6 +381,44 @@ export function StatusPageView({
             <div className="mt-4 space-y-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4 sm:p-5">
               {payload.activeIncidents.map((incident) => (
                 <IncidentItem key={incident.id} incident={incident} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {payload.scheduledMaintenance.length > 0 && (
+          <section className="mt-8" aria-labelledby="scheduled-maintenance-heading">
+            <h2
+              id="scheduled-maintenance-heading"
+              className="text-lg font-semibold text-slate-950"
+            >
+              Scheduled maintenance
+            </h2>
+            <div className="mt-4 space-y-3">
+              {payload.scheduledMaintenance.map((window, index) => (
+                <article
+                  key={`${window.title}-${window.startsAt}-${index}`}
+                  className="rounded-xl border border-violet-200 bg-violet-50/60 p-4 sm:p-5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="font-semibold text-slate-900">{window.title}</h3>
+                    <span className="rounded-full border border-violet-200 bg-white px-2.5 py-1 text-xs font-semibold text-violet-800">
+                      {window.status === "active" ? "Active" : "Upcoming"}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600">
+                    {window.componentNames.join(", ")}
+                  </p>
+                  <p className="mt-2 text-sm text-slate-600">
+                    <time dateTime={window.startsAt}>
+                      {new Date(window.startsAt).toLocaleString()}
+                    </time>
+                    {" - "}
+                    <time dateTime={window.endsAt}>
+                      {new Date(window.endsAt).toLocaleString()}
+                    </time>
+                  </p>
+                </article>
               ))}
             </div>
           </section>

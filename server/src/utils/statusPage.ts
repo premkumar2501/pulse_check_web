@@ -3,12 +3,14 @@ export type ComponentStatus =
   | "degraded"
   | "down"
   | "paused"
+  | "maintenance"
   | "unknown";
 export type OverallStatus =
   | "operational"
   | "degraded"
   | "partial_outage"
   | "major_outage"
+  | "under_maintenance"
   | "no_data";
 export type PublicDayStatus =
   | "operational"
@@ -49,6 +51,14 @@ export interface PublicResolvedIncidentInput {
   durationSec: number;
 }
 
+export interface PublicScheduledMaintenanceInput {
+  title: string;
+  componentNames: readonly string[];
+  startsAt: Date;
+  endsAt: Date;
+  status: "upcoming" | "active";
+}
+
 export interface PublicStatusBuildInput {
   page: {
     title: string;
@@ -59,6 +69,7 @@ export interface PublicStatusBuildInput {
   components: readonly PublicComponentInput[];
   activeIncidents: readonly PublicIncidentInput[];
   recentIncidents: readonly PublicResolvedIncidentInput[];
+  scheduledMaintenance?: readonly PublicScheduledMaintenanceInput[];
   generatedAt: Date;
 }
 
@@ -94,6 +105,13 @@ export interface PublicStatusPayload {
     resolvedAt: string;
     durationSec: number;
   }[];
+  scheduledMaintenance: {
+    title: string;
+    componentNames: string[];
+    startsAt: string;
+    endsAt: string;
+    status: "upcoming" | "active";
+  }[];
   generatedAt: string;
 }
 
@@ -107,18 +125,25 @@ export function deriveComponentStatus(
   isPaused: boolean,
 ): ComponentStatus {
   if (isPaused || status === "paused") return "paused";
+  if (status === "maintenance") return "maintenance";
   if (status === "up") return "operational";
   if (status === "degraded") return "degraded";
   if (status === "down") return "down";
   return "unknown";
 }
 
-/** Derives the page's overall state while excluding paused components. */
+/** Derives the page state while excluding paused and maintenance components. */
 export function deriveOverallStatus(
   statuses: readonly ComponentStatus[],
 ): OverallStatus {
-  const active = statuses.filter((status) => status !== "paused");
-  if (active.length === 0) return "no_data";
+  const active = statuses.filter(
+    (status) => status !== "paused" && status !== "maintenance",
+  );
+  if (active.length === 0) {
+    return statuses.includes("maintenance")
+      ? "under_maintenance"
+      : "no_data";
+  }
   const downCount = active.filter((status) => status === "down").length;
   if (downCount === active.length) return "major_outage";
   if (downCount > 0) return "partial_outage";
@@ -216,6 +241,15 @@ export function buildPublicStatusPayload(
       resolvedAt: incident.resolvedAt.toISOString(),
       durationSec: incident.durationSec,
     })),
+    scheduledMaintenance: (input.scheduledMaintenance ?? []).map(
+      (maintenance) => ({
+        title: maintenance.title,
+        componentNames: [...maintenance.componentNames],
+        startsAt: maintenance.startsAt.toISOString(),
+        endsAt: maintenance.endsAt.toISOString(),
+        status: maintenance.status,
+      }),
+    ),
     generatedAt: input.generatedAt.toISOString(),
   };
   if (input.page.description !== undefined) {

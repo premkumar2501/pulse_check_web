@@ -100,6 +100,11 @@ const bannerConfigs: Record<OverallStatus, BannerConfig> = {
     icon: "×",
     className: "status-banner-danger",
   },
+  under_maintenance: {
+    label: "Under maintenance",
+    icon: "◷",
+    className: "status-banner-neutral",
+  },
   no_data: {
     label: "No data yet",
     icon: "—",
