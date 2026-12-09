@@ -7,7 +7,7 @@ import type {
   EmailChannelConfig,
   SlackChannelConfig,
   WebhookChannelConfig,
-} from "../services/channels/channel.types.js";
+} from "../types/channel.types.js";
 import { decrypt, encrypt } from "./crypto.js";
 import { maskSecret, maskWebhookUrl } from "./secretMasking.js";
 

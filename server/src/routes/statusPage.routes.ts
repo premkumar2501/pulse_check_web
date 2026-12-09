@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { statusPageController } from "../controllers/statusPage.controller.js";
+import { statusPageController } from "../controllers";
 import { userAuth } from "../middleware/userAuth.js";
 
 const router = Router();

@@ -1,6 +1,6 @@
 import { AlertChannel } from "../models/alertChannel.model.js";
 import { notificationQueue } from "../queues/notification.queue.js";
-import { isEventSubscribed } from "./notification-policy.js";
+import { isEventSubscribed } from "../utils/notification-policy.js";
 import type { AlertEvent } from "../models/alertChannel.model.js";
 import type { IncidentDocument } from "../models/incident.model.js";
 import type { MonitorDocument } from "../models/monitor.model.js";

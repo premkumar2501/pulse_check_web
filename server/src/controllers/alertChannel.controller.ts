@@ -3,16 +3,7 @@ import { catchAsync } from "../utils/catchAsync.js";
 import { sendSuccess } from "../utils/apiResponse.js";
 import { HttpError } from "../utils/httpError.js";
 import { HttpStatus } from "../utils/httpStatus.js";
-import {
-  createAlertChannel,
-  deleteAlertChannel,
-  getAlertChannel,
-  listAlertChannelLogs,
-  listAlertChannels,
-  setMonitorAlertChannels,
-  testAlertChannel,
-  updateAlertChannel,
-} from "../services/alertChannel.service.js";
+import { alertChannelService } from "../services";
 import {
   alertChannelIdParamSchema,
   alertChannelLogsQuerySchema,
@@ -23,6 +14,7 @@ import {
   updateAlertChannelSchema,
 } from "../validators/alertChannel.schema.js";
 import { getOwnerId } from "../utils/getOwnerId.js";
+import { Types } from "mongoose";
 
 function getChannelId(req: Request): string {
   const parsed = alertChannelIdParamSchema.safeParse(req.params);
@@ -30,64 +22,75 @@ function getChannelId(req: Request): string {
   return parsed.data.id;
 }
 
+function assertObjectId(id: string, field: string): Types.ObjectId {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new HttpError(400, `${field} must be a valid ObjectId.`);
+  }
+  return new Types.ObjectId(id);
+}
+
+function getIdsObj(req: Request, msg = "Alert channel") {
+  const ownerId = assertObjectId(getOwnerId(req), "User ID");
+  const channelId = assertObjectId(getChannelId(req), "Alert channel ID");
+  return { ownerId, channelId };
+}
+
 const create = catchAsync(async (req, res) => {
   const input = createAlertChannelSchema.parse(req.body);
-  const channel = await createAlertChannel(getOwnerId(req), input);
-  sendSuccess(
-    res,
-    channel,
-    "Alert channel created.",
-    HttpStatus.CREATED,
+  const channel = await alertChannelService.createAlertChannel(
+    getOwnerId(req),
+    input,
   );
+  sendSuccess(res, channel, "Alert channel created.", HttpStatus.CREATED);
 });
 
 const list = catchAsync(async (req, res) => {
   const query = listAlertChannelsQuerySchema.parse(req.query);
-  const result = await listAlertChannels(getOwnerId(req), query);
-  sendSuccess(
-    res,
-    result.items,
-    "Alert channels retrieved.",
-    HttpStatus.OK,
-    {
-      page: result.page,
-      limit: result.limit,
-      total: result.total,
-      totalPages: Math.ceil(result.total / result.limit),
-    },
-  );
+  const ownerId = assertObjectId(getOwnerId(req), "User ID");
+  const result = await alertChannelService.listAlertChannels(ownerId, query);
+  sendSuccess(res, result.items, "Alert channels retrieved.", HttpStatus.OK, {
+    page: result.page,
+    limit: result.limit,
+    total: result.total,
+    totalPages: Math.ceil(result.total / result.limit),
+  });
 });
 
 const detail = catchAsync(async (req, res) => {
-  const channel = await getAlertChannel(getOwnerId(req), getChannelId(req));
+  const { ownerId, channelId } = getIdsObj(req);
+  const channel = await alertChannelService.getAlertChannel(ownerId, channelId);
   sendSuccess(res, channel, "Alert channel retrieved.");
 });
 
 const update = catchAsync(async (req, res) => {
   const input = updateAlertChannelSchema.parse(req.body);
-  const channel = await updateAlertChannel(
-    getOwnerId(req),
-    getChannelId(req),
+  const { ownerId, channelId } = getIdsObj(req);
+  const channel = await alertChannelService.updateAlertChannel(
+    ownerId,
+    channelId,
     input,
   );
   sendSuccess(res, channel, "Alert channel updated.");
 });
 
 const remove = catchAsync(async (req, res) => {
-  await deleteAlertChannel(getOwnerId(req), getChannelId(req));
+  const { ownerId, channelId } = getIdsObj(req);
+  await alertChannelService.deleteAlertChannel(ownerId, channelId);
   res.status(HttpStatus.NO_CONTENT).end();
 });
 
 const test = catchAsync(async (req, res) => {
-  const result = await testAlertChannel(getOwnerId(req), getChannelId(req));
+  const { ownerId, channelId } = getIdsObj(req);
+  const result = await alertChannelService.testAlertChannel(ownerId, channelId);
   sendSuccess(res, result, "Test notification sent.");
 });
 
 const logs = catchAsync(async (req, res) => {
   const query = alertChannelLogsQuerySchema.parse(req.query);
-  const result = await listAlertChannelLogs(
-    getOwnerId(req),
-    getChannelId(req),
+  const { ownerId, channelId } = getIdsObj(req);
+  const result = await alertChannelService.listAlertChannelLogs(
+    ownerId,
+    channelId,
     query,
   );
   sendSuccess(
@@ -108,15 +111,17 @@ const setForMonitor = catchAsync(async (req, res) => {
   const params = monitorAlertChannelsParamSchema.safeParse(req.params);
   if (!params.success) throw new HttpError(400, "Invalid monitor id.");
   const input = setMonitorAlertChannelsSchema.parse(req.body);
-  const result = await setMonitorAlertChannels(
-    getOwnerId(req),
-    params.data.monitorId,
+  const ownerId = assertObjectId(getOwnerId(req), "User ID");
+  const monitorId = assertObjectId(params.data.monitorId, "Monitor ID");
+  const result = await alertChannelService.setMonitorAlertChannels(
+    ownerId,
+    monitorId,
     input.channelIds,
   );
   sendSuccess(res, result, "Monitor alert channels updated.");
 });
 
-export const alertChannelController = {
+export default {
   create,
   list,
   detail,

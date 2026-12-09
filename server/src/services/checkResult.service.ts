@@ -13,7 +13,7 @@ const historyProjection =
 /**
  * Confirms monitor ownership before any result read or manual check enqueue.
  */
-export async function getOwnedMonitor(
+async function getOwnedMonitor(
   ownerId: string,
   monitorId: string,
 ): Promise<{ _id: Types.ObjectId; isPaused: boolean }> {
@@ -40,7 +40,7 @@ export async function getOwnedMonitor(
 /**
  * Lists a monitor's check history with only explicitly public result fields.
  */
-export async function listCheckResults(
+async function listCheckResults(
   ownerId: string,
   monitorId: string,
   query: CheckHistoryQuery,
@@ -90,13 +90,16 @@ export async function listCheckResults(
 /**
  * Enqueues a high-priority check without making a target request in the API.
  */
-export async function enqueueManualCheck(
+async function enqueueManualCheck(
   ownerId: string,
   monitorId: string,
 ): Promise<{ queued: true }> {
   const monitor = await getOwnedMonitor(ownerId, monitorId);
   if (monitor.isPaused) {
-    throw new HttpError(409, "This monitor is paused and cannot be checked now.");
+    throw new HttpError(
+      409,
+      "This monitor is paused and cannot be checked now.",
+    );
   }
 
   const canonicalMonitorId = monitor._id.toString();
@@ -117,3 +120,9 @@ export async function enqueueManualCheck(
   });
   return { queued: true };
 }
+
+export default {
+  getOwnedMonitor,
+  listCheckResults,
+  enqueueManualCheck,
+};

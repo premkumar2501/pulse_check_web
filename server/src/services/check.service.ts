@@ -1,14 +1,14 @@
 import { performance } from "node:perf_hooks";
 import type { MonitorDocument } from "../models/monitor.model.js";
-import {
-  assertionsNeedBody,
-  evaluateAssertion,
-  type AssertionOperator,
-  type AssertionType,
-  type CheckAssertion,
-} from "./assertion.service.js";
+import { assertionService } from "../services";
 import { mapCheckError } from "../utils/check-error.js";
 import { assertSafeUrl } from "../utils/ssrf.js";
+import {
+  AssertionOperator,
+  AssertionType,
+  CheckAssertion,
+} from "../types/assertion.types.js";
+import { CheckOutcome } from "../types/check.types.js";
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_REDIRECTS = 3;
@@ -38,25 +38,10 @@ function isAssertionOperator(value: string): value is AssertionOperator {
   return assertionOperatorSet.has(value);
 }
 
-export interface CheckTimings {
-  ttfb?: number;
-  total: number;
-}
-
-export interface CheckOutcome {
-  success: boolean;
-  statusCode?: number;
-  responseMs: number;
-  error?: string;
-  failedAssertion?: string;
-  attempt: 1 | 2;
-  timings: CheckTimings;
-}
-
 function toCheckAssertions(
   assertions: MonitorDocument["assertions"],
 ): CheckAssertion[] {
-  console.log(assertions, "ASSERTIONS")
+  console.log(assertions, "ASSERTIONS");
   return assertions.map((assertion) => {
     const type = assertion.type;
     const operator = assertion.operator;
@@ -96,9 +81,8 @@ async function readLimitedBody(response: Response): Promise<string> {
       if (done || value === undefined) break;
 
       const remaining = MAX_RESPONSE_BYTES - bytesRead;
-      const chunk = value.byteLength > remaining
-        ? value.subarray(0, remaining)
-        : value;
+      const chunk =
+        value.byteLength > remaining ? value.subarray(0, remaining) : value;
       chunks.push(chunk);
       bytesRead += chunk.byteLength;
 
@@ -133,7 +117,7 @@ async function runAttempt(
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const assertions = toCheckAssertions(monitor.assertions);
-    const needsBody = assertionsNeedBody(assertions);
+    const needsBody = assertionService.assertionsNeedBody(assertions);
     const headers = requestHeaders(monitor);
     let url = monitor.url;
     let method = monitor.method;
@@ -210,7 +194,7 @@ async function runAttempt(
     }
 
     for (const assertion of assertions) {
-      const result = evaluateAssertion(assertion, {
+      const result = assertionService.evaluateAssertion(assertion, {
         ...(responseBody === undefined ? {} : { body: responseBody }),
         headers: response.headers,
         responseMs: completedMs,
@@ -252,12 +236,12 @@ async function runAttempt(
  * Runs a monitor request with SSRF validation, bounded redirects/body reading,
  * and the configured single retry.
  */
-export async function runCheck(
-  monitor: MonitorDocument,
-): Promise<CheckOutcome> {
+async function runCheck(monitor: MonitorDocument): Promise<CheckOutcome> {
   const firstAttempt = await runAttempt(monitor, 1);
   if (firstAttempt.success || !monitor.retryBeforeFail) return firstAttempt;
 
   await delay(2000);
   return runAttempt(monitor, 2);
 }
+
+export default { runCheck };

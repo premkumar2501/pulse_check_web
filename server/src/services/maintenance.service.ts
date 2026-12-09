@@ -11,44 +11,18 @@ import type {
   ListMaintenanceWindowsQuery,
   UpdateMaintenanceWindowInput,
 } from "../validators/maintenanceWindow.schema.js";
+import {
+  MaintenanceCacheEntry,
+  MaintenanceTickResult,
+  PopulatedMonitor,
+  WindowViewSource,
+} from "../types/maintanance.types.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_DURATION_MS = 7 * DAY_MS;
 const MAX_WINDOW_COUNT = 20;
 const MAINTENANCE_CACHE_TTL_MS = 30_000;
 const MAINTENANCE_CACHE_MAX_ENTRIES = 5_000;
-
-interface MaintenanceCacheEntry {
-  expiresAt: number;
-  inMaintenance: boolean;
-}
-
-interface PopulatedMonitor {
-  _id: Types.ObjectId;
-  name: string;
-}
-
-interface WindowViewSource {
-  _id: Types.ObjectId;
-  title: string;
-  description?: string | null;
-  monitors: (PopulatedMonitor | null)[];
-  startsAt: Date;
-  endsAt: Date;
-  suppressAlerts: boolean;
-  endedEarlyAt?: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface MaintenanceTickResult {
-  success: boolean;
-  activeWindows: number;
-  activatedMonitors: number;
-  endedWindows: number;
-  resetMonitors: number;
-  queuedChecks: number;
-}
 
 const maintenanceCache = new Map<string, MaintenanceCacheEntry>();
 
@@ -76,10 +50,7 @@ function addUniqueIds(
   for (const id of ids) target.set(id.toString(), id);
 }
 
-function toWindowView(
-  window: WindowViewSource,
-  now: Date,
-) {
+function toWindowView(window: WindowViewSource, now: Date) {
   return {
     _id: window._id,
     title: window.title,
@@ -168,11 +139,7 @@ async function countLiveWindows(
   }).maxTimeMS(5000);
 }
 
-function assertValidWindowDates(
-  startsAt: Date,
-  endsAt: Date,
-  now: Date,
-): void {
+function assertValidWindowDates(startsAt: Date, endsAt: Date, now: Date): void {
   if (endsAt <= startsAt) {
     throw new HttpError(400, "endsAt must be after startsAt.");
   }
@@ -268,7 +235,7 @@ async function reconcileEndedMonitors(
  * in-process LRU. Other API/worker instances can retain stale answers for up
  * to 30 seconds; mutations invalidate the local cache immediately.
  */
-export async function isMonitorInMaintenance(
+async function isMonitorInMaintenance(
   monitorId: string | Types.ObjectId,
   now = new Date(),
 ): Promise<boolean> {
@@ -297,7 +264,7 @@ export async function isMonitorInMaintenance(
 /**
  * Returns whether any active window for a monitor suppresses alerts.
  */
-export async function shouldSuppressMaintenanceAlerts(
+async function shouldSuppressMaintenanceAlerts(
   monitorId: string | Types.ObjectId,
   now = new Date(),
 ): Promise<boolean> {
@@ -315,7 +282,7 @@ export async function shouldSuppressMaintenanceAlerts(
 /**
  * Creates an owner-scoped maintenance window after monitor and quota checks.
  */
-export async function createMaintenanceWindow(
+async function createMaintenanceWindow(
   ownerId: string,
   input: CreateMaintenanceWindowInput,
 ) {
@@ -348,7 +315,7 @@ export async function createMaintenanceWindow(
 /**
  * Lists a user's paginated maintenance windows with computed lifecycle status.
  */
-export async function listMaintenanceWindows(
+async function listMaintenanceWindows(
   ownerId: string,
   query: ListMaintenanceWindowsQuery,
 ) {
@@ -403,10 +370,7 @@ export async function listMaintenanceWindows(
 /**
  * Returns one maintenance window only to its owner.
  */
-export async function getMaintenanceWindow(
-  ownerId: string,
-  windowId: string,
-) {
+async function getMaintenanceWindow(ownerId: string, windowId: string) {
   const owner = ownerObjectId(ownerId);
   const id = toObjectId(windowId, "maintenance window");
   const window = await populatedWindow(owner, id, new Date());
@@ -417,15 +381,16 @@ export async function getMaintenanceWindow(
 /**
  * Applies partial edits allowed by the window's current lifecycle state.
  */
-export async function updateMaintenanceWindow(
+async function updateMaintenanceWindow(
   ownerId: string,
   windowId: string,
   input: UpdateMaintenanceWindowInput,
 ) {
   const owner = ownerObjectId(ownerId);
   const id = toObjectId(windowId, "maintenance window");
-  const window = await MaintenanceWindow.findOne({ _id: id, owner })
-    .maxTimeMS(5000);
+  const window = await MaintenanceWindow.findOne({ _id: id, owner }).maxTimeMS(
+    5000,
+  );
   if (!window) throw new HttpError(404, "Maintenance window not found.");
   const now = new Date();
   const status = getWindowStatus(window, now);
@@ -465,8 +430,9 @@ async function endActiveWindow(
   id: Types.ObjectId,
   now: Date,
 ): Promise<Types.ObjectId[]> {
-  const window = await MaintenanceWindow.findOne({ _id: id, owner })
-    .maxTimeMS(5000);
+  const window = await MaintenanceWindow.findOne({ _id: id, owner }).maxTimeMS(
+    5000,
+  );
   if (!window) throw new HttpError(404, "Maintenance window not found.");
   if (getWindowStatus(window, now) !== "active") {
     throw new HttpError(409, "Only active maintenance windows can end now.");
@@ -483,10 +449,7 @@ async function endActiveWindow(
 /**
  * Ends an active window early and immediately reconciles eligible monitors.
  */
-export async function endMaintenanceWindowNow(
-  ownerId: string,
-  windowId: string,
-) {
+async function endMaintenanceWindowNow(ownerId: string, windowId: string) {
   const owner = ownerObjectId(ownerId);
   const id = toObjectId(windowId, "maintenance window");
   await endActiveWindow(owner, id, new Date());
@@ -496,7 +459,7 @@ export async function endMaintenanceWindowNow(
 /**
  * Deletes an owner-scoped window, requiring force to end an active one first.
  */
-export async function deleteMaintenanceWindow(
+async function deleteMaintenanceWindow(
   ownerId: string,
   windowId: string,
   force: boolean,
@@ -504,8 +467,9 @@ export async function deleteMaintenanceWindow(
   const owner = ownerObjectId(ownerId);
   const id = toObjectId(windowId, "maintenance window");
   const now = new Date();
-  const window = await MaintenanceWindow.findOne({ _id: id, owner })
-    .maxTimeMS(5000);
+  const window = await MaintenanceWindow.findOne({ _id: id, owner }).maxTimeMS(
+    5000,
+  );
   if (!window) throw new HttpError(404, "Maintenance window not found.");
   const status = getWindowStatus(window, now);
   if (status === "active") {
@@ -526,7 +490,7 @@ export async function deleteMaintenanceWindow(
  * Activates current windows and reconciles every end boundary since the
  * previous successful tick, plus monitors left stale in maintenance status.
  */
-export async function runMaintenanceTick(
+async function runMaintenanceTick(
   now: Date,
   previousRunAt: Date | null,
 ): Promise<MaintenanceTickResult> {
@@ -646,18 +610,33 @@ export async function runMaintenanceTick(
 }
 
 /** Reads the tick cursor retained in Redis across worker restarts. */
-export async function getMaintenanceTickCursor(): Promise<Date | null> {
-  const value = await maintenanceQueueRedisConnection.get("maintenance:tick:last-run");
+async function getMaintenanceTickCursor(): Promise<Date | null> {
+  const value = await maintenanceQueueRedisConnection.get(
+    "maintenance:tick:last-run",
+  );
   if (!value) return null;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
 /** Advances the tick cursor only after a successful reconciliation. */
-export async function saveMaintenanceTickCursor(now: Date): Promise<void> {
+async function saveMaintenanceTickCursor(now: Date): Promise<void> {
   await maintenanceQueueRedisConnection.set(
     "maintenance:tick:last-run",
     now.toISOString(),
   );
 }
 
+export default {
+  isMonitorInMaintenance,
+  shouldSuppressMaintenanceAlerts,
+  createMaintenanceWindow,
+  listMaintenanceWindows,
+  getMaintenanceWindow,
+  updateMaintenanceWindow,
+  endMaintenanceWindowNow,
+  deleteMaintenanceWindow,
+  runMaintenanceTick,
+  getMaintenanceTickCursor,
+  saveMaintenanceTickCursor,
+};

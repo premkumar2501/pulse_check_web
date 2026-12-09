@@ -11,10 +11,7 @@ import {
   monitorSummaryQuerySchema,
   sparklinesQuerySchema,
 } from "../validators/checkResult.schema.js";
-import {
-  enqueueManualCheck,
-  listCheckResults,
-} from "../services/checkResult.service.js";
+import { checkResultService } from "../services";
 import {
   getMonitorStats,
   getMonitorSummary,
@@ -33,7 +30,7 @@ function parseMonitorId(
 
 const checks = catchAsync(async (req, res) => {
   const query = checkHistoryQuerySchema.parse(req.query);
-  const result = await listCheckResults(
+  const result = await checkResultService.listCheckResults(
     getOwnerId(req),
     parseMonitorId(req, monitorStatsIdParamSchema),
     query,
@@ -58,16 +55,11 @@ const stats = catchAsync(async (req, res) => {
 });
 
 const checkNow = catchAsync(async (req, res) => {
-  const result = await enqueueManualCheck(
+  const result = await checkResultService.enqueueManualCheck(
     getOwnerId(req),
     parseMonitorId(req, checkNowIdParamSchema),
   );
-  sendSuccess(
-    res,
-    result,
-    "Manual check queued.",
-    HttpStatus.ACCEPTED,
-  );
+  sendSuccess(res, result, "Manual check queued.", HttpStatus.ACCEPTED);
 });
 
 const summary = catchAsync(async (req, res) => {
@@ -82,7 +74,7 @@ const sparklines = catchAsync(async (req, res) => {
   sendSuccess(res, result.items, "Monitor sparklines retrieved.");
 });
 
-export const monitorStatsController = {
+export default {
   checks,
   stats,
   checkNow,

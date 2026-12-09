@@ -1,15 +1,7 @@
 import type { Request } from "express";
-import {
-  createMaintenanceWindow,
-  deleteMaintenanceWindow,
-  endMaintenanceWindowNow,
-  getMaintenanceWindow,
-  listMaintenanceWindows,
-  updateMaintenanceWindow,
-} from "../services/maintenance.service.js";
+import { maintenanceService } from "../services";
 import { catchAsync } from "../utils/catchAsync.js";
 import { sendSuccess } from "../utils/apiResponse.js";
-import { HttpError } from "../utils/httpError.js";
 import { HttpStatus } from "../utils/httpStatus.js";
 import {
   createMaintenanceWindowSchema,
@@ -28,13 +20,19 @@ function getWindowId(req: Request): string {
 const create = catchAsync(async (req, res) => {
   emptyMaintenanceWindowQuerySchema.parse(req.query);
   const input = createMaintenanceWindowSchema.parse(req.body);
-  const window = await createMaintenanceWindow(getOwnerId(req), input);
+  const window = await maintenanceService.createMaintenanceWindow(
+    getOwnerId(req),
+    input,
+  );
   sendSuccess(res, window, "Maintenance window created.", HttpStatus.CREATED);
 });
 
 const list = catchAsync(async (req, res) => {
   const query = listMaintenanceWindowsQuerySchema.parse(req.query);
-  const result = await listMaintenanceWindows(getOwnerId(req), query);
+  const result = await maintenanceService.listMaintenanceWindows(
+    getOwnerId(req),
+    query,
+  );
   sendSuccess(
     res,
     result.items,
@@ -46,14 +44,17 @@ const list = catchAsync(async (req, res) => {
 
 const detail = catchAsync(async (req, res) => {
   emptyMaintenanceWindowQuerySchema.parse(req.query);
-  const window = await getMaintenanceWindow(getOwnerId(req), getWindowId(req));
+  const window = await maintenanceService.getMaintenanceWindow(
+    getOwnerId(req),
+    getWindowId(req),
+  );
   sendSuccess(res, window, "Maintenance window retrieved.");
 });
 
 const update = catchAsync(async (req, res) => {
   emptyMaintenanceWindowQuerySchema.parse(req.query);
   const input = updateMaintenanceWindowSchema.parse(req.body);
-  const window = await updateMaintenanceWindow(
+  const window = await maintenanceService.updateMaintenanceWindow(
     getOwnerId(req),
     getWindowId(req),
     input,
@@ -63,7 +64,7 @@ const update = catchAsync(async (req, res) => {
 
 const endNow = catchAsync(async (req, res) => {
   emptyMaintenanceWindowQuerySchema.parse(req.query);
-  const window = await endMaintenanceWindowNow(
+  const window = await maintenanceService.endMaintenanceWindowNow(
     getOwnerId(req),
     getWindowId(req),
   );
@@ -72,7 +73,7 @@ const endNow = catchAsync(async (req, res) => {
 
 const remove = catchAsync(async (req, res) => {
   const query = deleteMaintenanceWindowQuerySchema.parse(req.query);
-  await deleteMaintenanceWindow(
+  await maintenanceService.deleteMaintenanceWindow(
     getOwnerId(req),
     getWindowId(req),
     query.force,
@@ -80,7 +81,7 @@ const remove = catchAsync(async (req, res) => {
   res.status(HttpStatus.NO_CONTENT).end();
 });
 
-export const maintenanceWindowController = {
+export default {
   create,
   list,
   detail,

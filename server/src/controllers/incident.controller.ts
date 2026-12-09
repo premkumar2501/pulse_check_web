@@ -3,14 +3,7 @@ import { catchAsync } from "../utils/catchAsync.js";
 import { sendSuccess } from "../utils/apiResponse.js";
 import { HttpError } from "../utils/httpError.js";
 import { HttpStatus } from "../utils/httpStatus.js";
-import {
-  acknowledgeIncident,
-  addIncidentNote,
-  getIncident,
-  getIncidentSummary,
-  listIncidents,
-  listMonitorIncidents,
-} from "../services/incident.service.js";
+import { incidentService } from "../services";
 import {
   incidentIdParamSchema,
   incidentNoteBodySchema,
@@ -33,7 +26,7 @@ function getMonitorId(req: Request): string {
 
 const list = catchAsync(async (req, res) => {
   const query = listIncidentsQuerySchema.parse(req.query);
-  const result = await listIncidents(getOwnerId(req), query);
+  const result = await incidentService.listIncidents(getOwnerId(req), query);
   sendSuccess(
     res,
     result.items,
@@ -44,12 +37,15 @@ const list = catchAsync(async (req, res) => {
 });
 
 const detail = catchAsync(async (req, res) => {
-  const incident = await getIncident(getOwnerId(req), getIncidentId(req));
+  const incident = await incidentService.getIncident(
+    getOwnerId(req),
+    getIncidentId(req),
+  );
   sendSuccess(res, incident, "Incident retrieved.");
 });
 
 const acknowledge = catchAsync(async (req, res) => {
-  const incident = await acknowledgeIncident(
+  const incident = await incidentService.acknowledgeIncident(
     getOwnerId(req),
     getIncidentId(req),
   );
@@ -58,7 +54,7 @@ const acknowledge = catchAsync(async (req, res) => {
 
 const addNote = catchAsync(async (req, res) => {
   const input = incidentNoteBodySchema.parse(req.body);
-  const incident = await addIncidentNote(
+  const incident = await incidentService.addIncidentNote(
     getOwnerId(req),
     getIncidentId(req),
     input,
@@ -68,7 +64,7 @@ const addNote = catchAsync(async (req, res) => {
 
 const listForMonitor = catchAsync(async (req, res) => {
   const query = listIncidentsQuerySchema.parse(req.query);
-  const result = await listMonitorIncidents(
+  const result = await incidentService.listMonitorIncidents(
     getOwnerId(req),
     getMonitorId(req),
     query,
@@ -83,11 +79,11 @@ const listForMonitor = catchAsync(async (req, res) => {
 });
 
 const summary = catchAsync(async (req, res) => {
-  const result = await getIncidentSummary(getOwnerId(req));
+  const result = await incidentService.getIncidentSummary(getOwnerId(req));
   sendSuccess(res, result, "Incident summary retrieved.");
 });
 
-export const incidentController = {
+export default {
   list,
   detail,
   acknowledge,

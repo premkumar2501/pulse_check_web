@@ -11,42 +11,12 @@ import {
   mergeHourlyRollups,
 } from "../utils/buckets.js";
 import { detectMongoPercentileSupport } from "../utils/mongoCapabilities.js";
-
-interface RawHourlyRollup {
-  _id: Types.ObjectId;
-  totalChecks: number;
-  successChecks: number;
-  successfulResponseSamples: number;
-  avgMs: number | null;
-  minMs: number;
-  maxMs: number;
-  p95Values?: (number | null)[];
-}
-
-interface MonitorRollupInfo {
-  _id: Types.ObjectId;
-  owner: Types.ObjectId;
-  intervalSec: number;
-}
-
-interface HourlyDocument {
-  monitor: Types.ObjectId;
-  owner: Types.ObjectId;
-  totalChecks: number;
-  successChecks: number;
-  avgMs: number | null;
-  minMs: number | null;
-  maxMs: number | null;
-  p95Ms: number | null;
-  downtimeSec: number;
-}
-
-interface RollupResult {
-  bucketStart: Date;
-  monitors: number;
-  upserted: number;
-  modified: number;
-}
+import {
+  HourlyDocument,
+  MonitorRollupInfo,
+  RawHourlyRollup,
+  RollupResult,
+} from "../types/rollup.types.js";
 
 function isMaxTimeError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
@@ -90,7 +60,9 @@ async function getFallbackPercentiles(
     );
     const responseTimes = samples
       .map((sample) => sample.responseMs)
-      .filter((responseMs): responseMs is number => typeof responseMs === "number");
+      .filter(
+        (responseMs): responseMs is number => typeof responseMs === "number",
+      );
     values.set(
       monitorId.toString(),
       responseTimes.length === 0 ? null : percentile(responseTimes, 95),
@@ -104,14 +76,17 @@ async function getFallbackPercentiles(
  */
 export async function rollupHour(hourStart: Date): Promise<RollupResult> {
   const bucketStart = new Date(hourStart);
-  if (bucketStart.getTime() !== new Date(
-    Date.UTC(
-      bucketStart.getUTCFullYear(),
-      bucketStart.getUTCMonth(),
-      bucketStart.getUTCDate(),
-      bucketStart.getUTCHours(),
-    ),
-  ).getTime()) {
+  if (
+    bucketStart.getTime() !==
+    new Date(
+      Date.UTC(
+        bucketStart.getUTCFullYear(),
+        bucketStart.getUTCMonth(),
+        bucketStart.getUTCDate(),
+        bucketStart.getUTCHours(),
+      ),
+    ).getTime()
+  ) {
     throw new RangeError("hourStart must be aligned to a UTC hour.");
   }
 
@@ -120,20 +95,14 @@ export async function rollupHour(hourStart: Date): Promise<RollupResult> {
   const successfulResponseMs = {
     $cond: [
       {
-        $and: [
-          { $eq: ["$success", true] },
-          { $isNumber: "$responseMs" },
-        ],
+        $and: [{ $eq: ["$success", true] }, { $isNumber: "$responseMs" }],
       },
       "$responseMs",
       null,
     ],
   };
   const successfulResponseTime = {
-    $and: [
-      { $eq: ["$success", true] },
-      { $isNumber: "$responseMs" },
-    ],
+    $and: [{ $eq: ["$success", true] }, { $isNumber: "$responseMs" }],
   };
   const percentileFields = percentileSupported
     ? {
@@ -337,13 +306,8 @@ async function processBuckets(
   for (let index = 0; index < buckets.length; index += 1) {
     const result = await process(buckets[index]!);
     monitorsProcessed += result.monitors;
-    if (
-      (index + 1) % BATCH_SIZE === 0 &&
-      index + 1 < buckets.length
-    ) {
-      await new Promise<void>((resolve) =>
-        setTimeout(resolve, BATCH_PAUSE_MS),
-      );
+    if ((index + 1) % BATCH_SIZE === 0 && index + 1 < buckets.length) {
+      await new Promise<void>((resolve) => setTimeout(resolve, BATCH_PAUSE_MS));
     }
   }
   return { bucketsProcessed: buckets.length, monitorsProcessed };
@@ -385,8 +349,9 @@ export async function backfillRollups(
   const hourlyResults = await processBuckets(missingHours, rollupHour);
 
   const currentDay = dayBucketStart(now);
-  const expectedDays = Array.from({ length: 7 }, (_, index) =>
-    new Date(currentDay.getTime() - (7 - index) * DAY_MS),
+  const expectedDays = Array.from(
+    { length: 7 },
+    (_, index) => new Date(currentDay.getTime() - (7 - index) * DAY_MS),
   );
   const existingDays = await Rollup.distinct("bucketStart", {
     granularity: "day",
@@ -422,7 +387,8 @@ export async function backfillRollupsRange(
   ) {
     throw new RangeError("Backfill dates must be valid.");
   }
-  const dayCount = Math.floor((lastDay.getTime() - firstDay.getTime()) / DAY_MS) + 1;
+  const dayCount =
+    Math.floor((lastDay.getTime() - firstDay.getTime()) / DAY_MS) + 1;
   if (dayCount < 1 || dayCount > 120) {
     throw new RangeError("Manual rollup backfills must cover 1 to 120 days.");
   }
@@ -431,8 +397,9 @@ export async function backfillRollupsRange(
   let monitorsProcessed = 0;
   for (let dayIndex = 0; dayIndex < dayCount; dayIndex += 1) {
     const day = new Date(firstDay.getTime() + dayIndex * DAY_MS);
-    const hours = Array.from({ length: 24 }, (_, hour) =>
-      new Date(day.getTime() + hour * HOUR_MS),
+    const hours = Array.from(
+      { length: 24 },
+      (_, hour) => new Date(day.getTime() + hour * HOUR_MS),
     );
     const hourly = await processBuckets(hours, rollupHour);
     bucketsProcessed += hourly.bucketsProcessed;

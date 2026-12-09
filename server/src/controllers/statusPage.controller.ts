@@ -62,7 +62,7 @@ const slugAvailable = catchAsync(async (req, res) => {
   sendSuccess(res, { available }, "Status page slug availability checked.");
 });
 
-export const statusPageController = {
+export default {
   create,
   list,
   detail,

@@ -19,7 +19,7 @@ import {
   type SparklineGroup,
   type SparklineSample,
 } from "../utils/timeRange.js";
-import { getOwnedMonitor } from "./checkResult.service.js";
+import { checkResultService } from "../services";
 
 interface RawPercentileFields {
   p95Values?: (number | null)[];
@@ -175,10 +175,7 @@ function percentileExpression() {
   return {
     $cond: [
       {
-        $and: [
-          { $eq: ["$success", true] },
-          { $isNumber: "$responseMs" },
-        ],
+        $and: [{ $eq: ["$success", true] }, { $isNumber: "$responseMs" }],
       },
       "$responseMs",
       null,
@@ -347,9 +344,7 @@ function addStatsToBucket(
   }
   if (typeof p95Ms === "number") {
     accumulator.p95Ms =
-      accumulator.p95Ms === null
-        ? p95Ms
-        : Math.max(accumulator.p95Ms, p95Ms);
+      accumulator.p95Ms === null ? p95Ms : Math.max(accumulator.p95Ms, p95Ms);
   }
   buckets.set(key, accumulator);
 }
@@ -434,8 +429,7 @@ async function getRollupBackedStats(
         ).overall
       : null;
   const rawCurrentP95 =
-    rawFallbackPercentile ??
-    percentileValue(rawCurrent?.p95Values);
+    rawFallbackPercentile ?? percentileValue(rawCurrent?.p95Values);
 
   const buckets = new Map<string, StatsAccumulator>();
   const sourceRecords = [...completedRollups, ...todayHours];
@@ -489,12 +483,13 @@ async function getRollupBackedStats(
       p95Ms: bucket.p95Ms,
     });
   }
-  series.sort((left, right) => new Date(left.t).getTime() - new Date(right.t).getTime());
+  series.sort(
+    (left, right) => new Date(left.t).getTime() - new Date(right.t).getTime(),
+  );
   return {
     totalChecks,
     failedChecks: totalChecks - successChecks,
-    avgMs:
-      latencyChecks === 0 ? null : weightedResponseMs / latencyChecks,
+    avgMs: latencyChecks === 0 ? null : weightedResponseMs / latencyChecks,
     // Stored per-bucket p95s cannot be re-aggregated exactly; use their maximum.
     p95Ms,
     series,
@@ -509,7 +504,7 @@ export async function getMonitorStats(
   monitorId: string,
   rangeName: StatsRange,
 ): Promise<MonitorStatsResponse> {
-  const monitor = await getOwnedMonitor(ownerId, monitorId);
+  const monitor = await checkResultService.getOwnedMonitor(ownerId, monitorId);
   const cacheKey = `${monitor._id.toString()}:${rangeName}`;
   const nowMs = Date.now();
   // Stats are cached for 15 seconds; expired entries are naturally replaced on access.
@@ -545,8 +540,7 @@ export async function getMonitorStats(
     totalChecks = overall?.totalChecks ?? 0;
     failedChecks = overall?.failedChecks ?? 0;
     avgMs = overall?.avgMs ?? null;
-    p95Ms =
-      fallbackPercentiles?.overall ?? percentileValue(overall?.p95Values);
+    p95Ms = fallbackPercentiles?.overall ?? percentileValue(overall?.p95Values);
     seriesBuckets = (facets?.series ?? []).map((bucket) => ({
       t: bucket.t,
       total: bucket.total,
@@ -630,7 +624,12 @@ export async function getMonitorSummary(ownerId: string) {
         },
         statusBucket: {
           $cond: [
-            { $or: [{ $eq: ["$isPaused", true] }, { $eq: ["$status", "paused"] }] },
+            {
+              $or: [
+                { $eq: ["$isPaused", true] },
+                { $eq: ["$status", "paused"] },
+              ],
+            },
             "paused",
             "$status",
           ],

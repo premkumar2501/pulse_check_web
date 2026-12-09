@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { publicStatusController } from "../controllers/publicStatus.controller.js";
+import { publicStatusController } from "../controllers";
 import { publicStatusRateLimit } from "../middleware/publicStatusRateLimit.js";
 
 const router = Router();

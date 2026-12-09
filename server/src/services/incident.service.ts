@@ -1,9 +1,6 @@
 import mongoose, { Types } from "mongoose";
 import { CheckResult } from "../models/checkResult.model.js";
-import {
-  Incident,
-  type IncidentDocument,
-} from "../models/incident.model.js";
+import { Incident, type IncidentDocument } from "../models/incident.model.js";
 import { Monitor, type MonitorDocument } from "../models/monitor.model.js";
 import { HttpError } from "../utils/httpError.js";
 import { percentile } from "../utils/percentile.js";
@@ -11,16 +8,17 @@ import type {
   IncidentNoteInput,
   ListIncidentsQuery,
 } from "../validators/incident.schema.js";
-import type { CheckOutcome } from "./check.service.js";
-import { decideTransition } from "./incident-policy.js";
-import { isMonitorInMaintenance } from "./maintenance.service.js";
+import { decideTransition } from "../utils/incident-policy.js";
+import { maintenanceService } from "../services";
 import {
   notifyIncidentOpened,
   notifyIncidentResolved,
 } from "./notification.service.js";
+import { CheckOutcome } from "../types/check.types.js";
 
 const activeStatuses = ["open", "acknowledged"] as const;
-const resolvedMessage = "Monitor recovered after consecutive successful checks.";
+const resolvedMessage =
+  "Monitor recovered after consecutive successful checks.";
 
 function toObjectId(id: string): Types.ObjectId {
   if (!/^[\da-f]{24}$/i.test(id) || !Types.ObjectId.isValid(id)) {
@@ -38,7 +36,10 @@ function isDuplicateKeyError(error: unknown): boolean {
 
 function incidentCause(outcome: CheckOutcome): string {
   if (outcome.error) return outcome.error;
-  if (outcome.failedAssertion === "expectedStatus" && outcome.statusCode !== undefined) {
+  if (
+    outcome.failedAssertion === "expectedStatus" &&
+    outcome.statusCode !== undefined
+  ) {
     return `HTTP ${outcome.statusCode}`;
   }
   if (outcome.failedAssertion) return outcome.failedAssertion;
@@ -237,13 +238,13 @@ async function resolveIncident(
  * Applies an idempotent incident transition after the monitor counters update.
  * Errors are logged and swallowed so incident handling cannot fail a check job.
  */
-export async function onCheckCompleted(
+async function onCheckCompleted(
   monitor: MonitorDocument,
   outcome: CheckOutcome,
 ): Promise<void> {
   try {
     if (monitor.isPaused) return;
-    if (await isMonitorInMaintenance(monitor._id)) return;
+    if (await maintenanceService.isMonitorInMaintenance(monitor._id)) return;
 
     const activeIncident = await getActiveIncident(monitor);
     if (activeIncident && monitor.status !== "down") {
@@ -312,10 +313,7 @@ export async function onCheckCompleted(
 /**
  * Lists incidents owned by a user, with status, monitor, and date filters.
  */
-export async function listIncidents(
-  ownerId: string,
-  query: ListIncidentsQuery,
-) {
+async function listIncidents(ownerId: string, query: ListIncidentsQuery) {
   const startedAt: { $gte?: Date; $lte?: Date } = {};
   if (query.from) startedAt.$gte = query.from;
   if (query.to) startedAt.$lte = query.to;
@@ -351,7 +349,7 @@ export async function listIncidents(
 /**
  * Returns one incident and its complete timeline only to its owner.
  */
-export async function getIncident(ownerId: string, incidentId: string) {
+async function getIncident(ownerId: string, incidentId: string) {
   const incident = await Incident.findOne({
     _id: toObjectId(incidentId),
     owner: toObjectId(ownerId),
@@ -365,10 +363,7 @@ export async function getIncident(ownerId: string, incidentId: string) {
 /**
  * Acknowledges an open incident and records who acknowledged it.
  */
-export async function acknowledgeIncident(
-  ownerId: string,
-  incidentId: string,
-) {
+async function acknowledgeIncident(ownerId: string, incidentId: string) {
   const incidentObjectId = toObjectId(incidentId);
   const ownerObjectId = toObjectId(ownerId);
   const now = new Date();
@@ -408,7 +403,7 @@ export async function acknowledgeIncident(
 /**
  * Adds a note to an active incident owned by the requesting user.
  */
-export async function addIncidentNote(
+async function addIncidentNote(
   ownerId: string,
   incidentId: string,
   input: IncidentNoteInput,
@@ -446,7 +441,7 @@ export async function addIncidentNote(
 /**
  * Lists a user's incidents for an owned monitor.
  */
-export async function listMonitorIncidents(
+async function listMonitorIncidents(
   ownerId: string,
   monitorId: string,
   query: Pick<ListIncidentsQuery, "page" | "limit" | "status" | "from" | "to">,
@@ -492,11 +487,13 @@ export async function listMonitorIncidents(
 /**
  * Returns dashboard incident counts and average resolved duration for 30 days.
  */
-export async function getIncidentSummary(ownerId: string) {
+async function getIncidentSummary(ownerId: string) {
   const resolvedWithin30Days = {
     $and: [
       { $eq: ["$status", "resolved"] },
-      { $gte: ["$resolvedAt", new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)] },
+      {
+        $gte: ["$resolvedAt", new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)],
+      },
     ],
   };
   const [summary] = await Incident.aggregate<{
@@ -539,7 +536,7 @@ export async function getIncidentSummary(ownerId: string) {
 /**
  * Resolves all active incidents when their monitor is being deleted.
  */
-export async function handleMonitorDeleted(monitorId: string): Promise<void> {
+async function handleMonitorDeleted(monitorId: string): Promise<void> {
   const monitorObjectId = toObjectId(monitorId);
   const activeIncidents = await Incident.find({
     monitor: monitorObjectId,
@@ -576,3 +573,14 @@ export async function handleMonitorDeleted(monitorId: string): Promise<void> {
     );
   }
 }
+
+export default {
+  onCheckCompleted,
+  listIncidents,
+  getIncident,
+  acknowledgeIncident,
+  addIncidentNote,
+  listMonitorIncidents,
+  getIncidentSummary,
+  handleMonitorDeleted,
+};

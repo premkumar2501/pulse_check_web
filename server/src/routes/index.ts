@@ -1,5 +1,4 @@
 import { Router } from "express";
-import userRouter from "./user.route";
 import authRouter from "./auth.route";
 import monitorRouter from "./monitor.routes.js";
 import monitorStatsRouter from "./monitorStats.routes.js";
@@ -24,17 +23,13 @@ const routes = [
     route: authRouter,
   },
   {
-    path: "/user",
-    route: userRouter,
-  },
-  {
     path: "/monitors",
     route: monitorRouter,
   },
-  {
-    path: "/alert-channel",
-    route: alertChannelRouter
-  }
+  // {
+  //   path: "/alert-channel",
+  //   route: alertChannelRouter
+  // }
 ];
 
 routes.forEach((route) => {

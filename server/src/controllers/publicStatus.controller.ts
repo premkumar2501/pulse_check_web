@@ -38,4 +38,4 @@ const get = catchAsync(async (req, res) => {
   sendSuccess(res, result.payload, "Public status retrieved.");
 });
 
-export const publicStatusController = { get };
+export default { get };

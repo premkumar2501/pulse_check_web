@@ -1,6 +1,6 @@
-import { assertSafeUrl } from "../../utils/ssrf.js";
-import { HttpError } from "../../utils/httpError.js";
-import { ChannelDeliveryError } from "./channel.types.js";
+import { assertSafeUrl } from "../utils/ssrf.js";
+import { HttpError } from "../utils/httpError.js";
+import { ChannelDeliveryError } from "../types/channel.types.js";
 
 export async function postJson(
   url: string,

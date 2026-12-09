@@ -19,15 +19,13 @@ import {
   CHECK_QUEUE_NAME,
   type CheckJobData,
 } from "../queues/check.queue.js";
-import { runCheck } from "../services/check.service.js";
-import { onCheckCompleted } from "../services/incident.service.js";
+import { checkService } from "../services";
+import { incidentService } from "../services";
+import { maintenanceService } from "../services";
 import {
-  getMaintenanceTickCursor,
-  isMonitorInMaintenance,
-  runMaintenanceTick,
-  saveMaintenanceTickCursor,
-} from "../services/maintenance.service.js";
-import { syncAllSchedules, unscheduleMonitor } from "../services/scheduler.service.js";
+  syncAllSchedules,
+  unscheduleMonitor,
+} from "../services/scheduler.service.js";
 import type Redis from "ioredis";
 
 let worker: Worker<CheckJobData, void, typeof CHECK_JOB_NAME> | undefined;
@@ -56,16 +54,22 @@ async function processCheck(
     return;
   }
 
-  if (await isMonitorInMaintenance(monitor._id, new Date())) {
+  if (
+    await maintenanceService.isMonitorInMaintenance(monitor._id, new Date())
+  ) {
     logger.debug(
-      { event: "monitor_check_skipped_maintenance", jobId: job.id ?? null, monitorId },
+      {
+        event: "monitor_check_skipped_maintenance",
+        jobId: job.id ?? null,
+        monitorId,
+      },
       "Skipped monitor check during maintenance.",
     );
     return;
   }
 
   const checkedAt = new Date();
-  const outcome = await runCheck(monitor);
+  const outcome = await checkService.runCheck(monitor);
   await CheckResult.create({
     checkedAt,
     monitor: monitor._id,
@@ -110,7 +114,8 @@ async function processCheck(
     update,
     { runValidators: true, returnDocument: "after" },
   );
-  if (updatedMonitor) await onCheckCompleted(updatedMonitor, outcome);
+  if (updatedMonitor)
+    await incidentService.onCheckCompleted(updatedMonitor, outcome);
 
   console.info(
     JSON.stringify({
@@ -124,17 +129,16 @@ async function processCheck(
 }
 
 async function processMaintenanceTick(
-  _job: Job<
-    MaintenanceTickJobData,
-    void,
-    typeof MAINTENANCE_TICK_JOB_NAME
-  >,
+  _job: Job<MaintenanceTickJobData, void, typeof MAINTENANCE_TICK_JOB_NAME>,
 ): Promise<void> {
   const now = new Date();
   try {
-    const previousRunAt = await getMaintenanceTickCursor();
-    const result = await runMaintenanceTick(now, previousRunAt);
-    if (result.success) await saveMaintenanceTickCursor(now);
+    const previousRunAt = await maintenanceService.getMaintenanceTickCursor();
+    const result = await maintenanceService.runMaintenanceTick(
+      now,
+      previousRunAt,
+    );
+    if (result.success) await maintenanceService.saveMaintenanceTickCursor(now);
     logger.info(
       {
         event: "maintenance_tick_completed",

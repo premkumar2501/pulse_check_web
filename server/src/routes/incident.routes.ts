@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { incidentController } from "../controllers/incident.controller.js";
+import { incidentController } from "../controllers";
 import { userAuth } from "../middleware/userAuth.js";
 
 const router = Router();

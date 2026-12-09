@@ -29,18 +29,19 @@ function getMonitorId(req: Request): string {
 const create = catchAsync(async (req, res) => {
   const input = createMonitorSchema.parse(req.body);
   const monitor = await createMonitor(getOwnerId(req), input);
-  sendSuccess(
-    res,
-    monitor,
-    "Monitor created.",
-    HttpStatus.CREATED,
-  );
+  sendSuccess(res, monitor, "Monitor created.", HttpStatus.CREATED);
 });
 
 const list = catchAsync(async (req, res) => {
   const query = listMonitorsQuerySchema.parse(req.query);
   const result = await listMonitors(getOwnerId(req), query);
-  sendSuccess(res, result.items, "Monitors retrieved.", HttpStatus.OK, result.meta);
+  sendSuccess(
+    res,
+    result.items,
+    "Monitors retrieved.",
+    HttpStatus.OK,
+    result.meta,
+  );
 });
 
 const detail = catchAsync(async (req, res) => {
@@ -73,7 +74,7 @@ const resume = catchAsync(async (req, res) => {
   sendSuccess(res, monitor, "Monitor resumed.");
 });
 
-export const monitorController = {
+export default {
   create,
   list,
   detail,

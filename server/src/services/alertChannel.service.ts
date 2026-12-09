@@ -1,13 +1,17 @@
 import { Types } from "mongoose";
 import { env } from "../config/env.js";
-import { AlertChannel, type AlertChannelType } from "../models/alertChannel.model.js";
+import {
+  AlertChannel,
+  type AlertChannelType,
+} from "../models/alertChannel.model.js";
 import { AlertLog } from "../models/alertLog.model.js";
 import { Monitor } from "../models/monitor.model.js";
 import type { MonitorDocument } from "../models/monitor.model.js";
-import type { CreateAlertChannelInput, UpdateAlertChannelInput } from "../validators/alertChannel.schema.js";
-import {
-  parseAlertChannelConfigUpdate,
+import type {
+  CreateAlertChannelInput,
+  UpdateAlertChannelInput,
 } from "../validators/alertChannel.schema.js";
+import { parseAlertChannelConfigUpdate } from "../validators/alertChannel.schema.js";
 import { HttpError } from "../utils/httpError.js";
 import { enforceInMemoryRateLimit } from "../utils/inMemoryRateLimiter.js";
 import {
@@ -18,38 +22,14 @@ import {
 import { assertSafeUrl } from "../utils/ssrf.js";
 import { encrypt } from "../utils/crypto.js";
 import { buildTestMessage } from "../utils/messageTemplates.js";
-import { sendChannel } from "./channels/sendChannel.js";
+import { sendChannel } from "../channels/sendChannel.js";
+import {
+  AlertChannelQuery,
+  AlertLogQuery,
+  PublicAlertChannel,
+} from "../types/alert.types.js";
 
 const configSelect = "+config.webhookUrl +config.url +config.secret";
-
-export interface AlertChannelQuery {
-  page: number;
-  limit: number;
-  type?: AlertChannelType | undefined;
-  isActive?: boolean | undefined;
-}
-
-export interface AlertLogQuery {
-  page: number;
-  limit: number;
-  event?: "incident_opened" | "incident_resolved" | "test" | undefined;
-  status?: "sent" | "failed" | "skipped" | undefined;
-}
-
-interface PublicAlertChannel {
-  _id: string;
-  name: string;
-  type: AlertChannelType;
-  config: Record<string, string>;
-  events: string[];
-  cooldownMin: number;
-  isActive: boolean;
-  lastUsedAt?: Date | null;
-  lastStatus?: "sent" | "failed" | null;
-  lastError?: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
 
 function assertObjectId(id: string, field: string): Types.ObjectId {
   if (!Types.ObjectId.isValid(id)) {
@@ -107,7 +87,7 @@ async function validateChannelDestination(
 /**
  * Creates an owned alert channel after validating and encrypting its secrets.
  */
-export async function createAlertChannel(
+async function createAlertChannel(
   ownerId: string,
   input: CreateAlertChannelInput,
 ): Promise<PublicAlertChannel> {
@@ -134,13 +114,17 @@ export async function createAlertChannel(
 /**
  * Lists alert channels owned by a user, returning masked secrets only.
  */
-export async function listAlertChannels(
-  ownerId: string,
+async function listAlertChannels(
+  ownerId: Types.ObjectId,
   query: AlertChannelQuery,
-): Promise<{ items: PublicAlertChannel[]; total: number; page: number; limit: number }> {
-  const owner = assertObjectId(ownerId, "User ID");
+): Promise<{
+  items: PublicAlertChannel[];
+  total: number;
+  page: number;
+  limit: number;
+}> {
   const filter = {
-    owner,
+    ownerId,
     ...(query.type ? { type: query.type } : {}),
     ...(query.isActive === undefined ? {} : { isActive: query.isActive }),
   };
@@ -164,13 +148,11 @@ export async function listAlertChannels(
 /**
  * Returns a channel only when it belongs to the supplied user.
  */
-export async function getAlertChannel(
-  ownerId: string,
-  channelId: string,
+async function getAlertChannel(
+  ownerId: Types.ObjectId,
+  channelId: Types.ObjectId,
 ): Promise<PublicAlertChannel> {
-  const owner = assertObjectId(ownerId, "User ID");
-  const _id = assertObjectId(channelId, "Alert channel ID");
-  const channel = await AlertChannel.findOne({ _id, owner })
+  const channel = await AlertChannel.findOne({ _id: channelId, owner: ownerId })
     .select(configSelect)
     .lean();
   if (!channel) throw new HttpError(404, "Alert channel not found.");
@@ -191,7 +173,8 @@ async function updateChannelConfig(
 
   if (type === "email") {
     const to = parsed.to ?? channel.config.to;
-    if (to === undefined) throw new Error("Stored channel recipient is missing.");
+    if (to === undefined)
+      throw new Error("Stored channel recipient is missing.");
     channel.config = { to };
   } else if (type === "slack" || type === "discord") {
     if (parsed.webhookUrl) {
@@ -200,7 +183,8 @@ async function updateChannelConfig(
     const webhookUrl = parsed.webhookUrl
       ? encrypt(parsed.webhookUrl)
       : channel.config.webhookUrl;
-    if (webhookUrl === undefined) throw new Error("Stored webhook URL is missing.");
+    if (webhookUrl === undefined)
+      throw new Error("Stored webhook URL is missing.");
     channel.config = { webhookUrl };
   } else {
     if (parsed.url) await assertSafeUrl(parsed.url);
@@ -224,18 +208,19 @@ async function updateChannelConfig(
 /**
  * Partially updates an owned channel without changing its channel type.
  */
-export async function updateAlertChannel(
-  ownerId: string,
-  channelId: string,
+async function updateAlertChannel(
+  ownerId: Types.ObjectId,
+  channelId: Types.ObjectId,
   input: UpdateAlertChannelInput,
 ): Promise<PublicAlertChannel> {
-  const owner = assertObjectId(ownerId, "User ID");
-  const _id = assertObjectId(channelId, "Alert channel ID");
-  const channel = await AlertChannel.findOne({ _id, owner }).select(configSelect);
+  const channel = await AlertChannel.findOne({
+    _id: channelId,
+    owner: ownerId,
+  }).select(configSelect);
   if (!channel) throw new HttpError(404, "Alert channel not found.");
 
   if (input.config) {
-    await updateChannelConfig(owner, _id, channel.type, input.config);
+    await updateChannelConfig(ownerId, channelId, channel.type, input.config);
   }
   if (input.name !== undefined) channel.name = input.name;
   if (input.events !== undefined) channel.events = input.events;
@@ -249,15 +234,19 @@ export async function updateAlertChannel(
 /**
  * Deletes a channel and removes its reference from all of the owner's monitors.
  */
-export async function deleteAlertChannel(
-  ownerId: string,
-  channelId: string,
+async function deleteAlertChannel(
+  ownerId: Types.ObjectId,
+  channelId: Types.ObjectId,
 ): Promise<void> {
-  const owner = assertObjectId(ownerId, "User ID");
-  const _id = assertObjectId(channelId, "Alert channel ID");
-  const deleted = await AlertChannel.findOneAndDelete({ _id, owner });
+  const deleted = await AlertChannel.findOneAndDelete({
+    _id: channelId,
+    owner: ownerId,
+  });
   if (!deleted) throw new HttpError(404, "Alert channel not found.");
-  await Monitor.updateMany({ owner }, { $pull: { alertChannels: _id } });
+  await Monitor.updateMany(
+    { owner: ownerId },
+    { $pull: { alertChannels: channelId } },
+  );
 }
 
 function shortDeliveryError(error: unknown): string {
@@ -267,21 +256,35 @@ function shortDeliveryError(error: unknown): string {
   return "Notification delivery failed.";
 }
 
+async function alertLogCreate(
+  ownerId: Types.ObjectId,
+  channelId: Types.ObjectId,
+  status: "failed" | "sent",
+  reason?: string,
+) {
+  await AlertLog.create({
+    owner: ownerId,
+    channel: channelId,
+    event: "test",
+    status,
+    ...(reason ? { reason } : {}),
+    attempts: 1,
+  });
+}
+
 /**
  * Sends a synchronous test notification and records its result.
  */
-export async function testAlertChannel(
-  ownerId: string,
-  channelId: string,
+async function testAlertChannel(
+  ownerId: Types.ObjectId,
+  channelId: Types.ObjectId,
 ): Promise<{ status: "sent" }> {
-  const owner = assertObjectId(ownerId, "User ID");
-  const _id = assertObjectId(channelId, "Alert channel ID");
-  const channel = await AlertChannel.findOne({ _id, owner })
+  const channel = await AlertChannel.findOne({ _id: channelId, owner: ownerId })
     .select(configSelect)
     .exec();
   if (!channel) throw new HttpError(404, "Alert channel not found.");
 
-  enforceInMemoryRateLimit(String(owner), 5, 60_000);
+  enforceInMemoryRateLimit(String(ownerId), 5, 60_000);
   const payload = buildTestMessage(env.APP_URL);
 
   try {
@@ -292,28 +295,14 @@ export async function testAlertChannel(
     );
   } catch (error: unknown) {
     const reason = shortDeliveryError(error);
-    await AlertLog.create({
-      owner,
-      channel: _id,
-      event: "test",
-      status: "failed",
-      reason,
-      attempts: 1,
-    });
+    await alertLogCreate(ownerId, channelId, "failed", reason);
     channel.lastUsedAt = new Date();
     channel.lastStatus = "failed";
     channel.lastError = reason;
     await channel.save();
     throw new HttpError(502, reason);
   }
-
-  await AlertLog.create({
-    owner,
-    channel: _id,
-    event: "test",
-    status: "sent",
-    attempts: 1,
-  });
+  await alertLogCreate(ownerId, channelId, "sent");
   channel.lastUsedAt = new Date();
   channel.lastStatus = "sent";
   channel.set("lastError", undefined);
@@ -324,19 +313,17 @@ export async function testAlertChannel(
 /**
  * Lists logs for an owned channel with optional event and status filters.
  */
-export async function listAlertChannelLogs(
-  ownerId: string,
-  channelId: string,
+async function listAlertChannelLogs(
+  ownerId: Types.ObjectId,
+  channelId: Types.ObjectId,
   query: AlertLogQuery,
 ): Promise<{ items: unknown[]; total: number; page: number; limit: number }> {
-  const owner = assertObjectId(ownerId, "User ID");
-  const channel = assertObjectId(channelId, "Alert channel ID");
-  const exists = await AlertChannel.exists({ _id: channel, owner });
+  const exists = await AlertChannel.exists({ _id: channelId, owner: ownerId });
   if (!exists) throw new HttpError(404, "Alert channel not found.");
 
   const filter = {
-    owner,
-    channel,
+    owner: ownerId,
+    channel: channelId,
     ...(query.event ? { event: query.event } : {}),
     ...(query.status ? { status: query.status } : {}),
   };
@@ -354,24 +341,22 @@ export async function listAlertChannelLogs(
 /**
  * Replaces a monitor's alert channels after verifying every channel is owned.
  */
-export async function setMonitorAlertChannels(
-  ownerId: string,
-  monitorId: string,
+async function setMonitorAlertChannels(
+  ownerId: Types.ObjectId,
+  monitorId: Types.ObjectId,
   channelIds: string[],
 ): Promise<Pick<MonitorDocument, "_id" | "alertChannels">> {
-  const owner = assertObjectId(ownerId, "User ID");
-  const _monitorId = assertObjectId(monitorId, "Monitor ID");
   const ids = channelIds.map((id) => assertObjectId(id, "Alert channel ID"));
   const ownedCount = await AlertChannel.countDocuments({
     _id: { $in: ids },
-    owner,
+    owner: ownerId,
   });
   if (ownedCount !== ids.length) {
     throw new HttpError(404, "One or more alert channels were not found.");
   }
 
   const monitor = await Monitor.findOneAndUpdate(
-    { _id: _monitorId, owner },
+    { _id: monitorId, owner: ownerId },
     { $set: { alertChannels: ids } },
     { new: true, projection: { _id: 1, alertChannels: 1 } },
   );
@@ -379,3 +364,13 @@ export async function setMonitorAlertChannels(
   return { _id: monitor._id, alertChannels: monitor.alertChannels };
 }
 
+export default {
+  createAlertChannel,
+  listAlertChannels,
+  getAlertChannel,
+  updateAlertChannel,
+  deleteAlertChannel,
+  testAlertChannel,
+  listAlertChannelLogs,
+  setMonitorAlertChannels,
+};

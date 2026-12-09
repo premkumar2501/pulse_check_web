@@ -1,10 +1,10 @@
-import { createWebhookSignature } from "../../utils/signature.js";
+import { createWebhookSignature } from "../utils/signature.js";
 import { postJson } from "./httpSender.js";
 import type {
   ChannelSender,
   WebhookChannelConfig,
-} from "./channel.types.js";
-import type { NotificationMessage } from "../../utils/messageTemplates.js";
+} from "../types/channel.types.js";
+import type { NotificationMessage } from "../utils/messageTemplates.js";
 
 export const webhookChannel: ChannelSender<WebhookChannelConfig> = {
   async send(payload: NotificationMessage, config: WebhookChannelConfig) {

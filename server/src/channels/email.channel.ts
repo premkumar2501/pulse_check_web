@@ -1,7 +1,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
-import { env } from "../../config/env.js";
-import { ChannelDeliveryError, type ChannelSender, type EmailChannelConfig } from "./channel.types.js";
-import type { NotificationMessage } from "../../utils/messageTemplates.js";
+import { env } from "../config/env.js";
+import { ChannelDeliveryError, type ChannelSender, type EmailChannelConfig } from "../types/channel.types.js";
+import type { NotificationMessage } from "../utils/messageTemplates.js";
 
 let transporter: Transporter | undefined;
 

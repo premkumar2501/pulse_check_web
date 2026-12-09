@@ -2,8 +2,8 @@ import { postJson } from "./httpSender.js";
 import type {
   ChannelSender,
   DiscordChannelConfig,
-} from "./channel.types.js";
-import type { NotificationMessage } from "../../utils/messageTemplates.js";
+} from "../types/channel.types.js";
+import type { NotificationMessage } from "../utils/messageTemplates.js";
 
 export const discordChannel: ChannelSender<DiscordChannelConfig> = {
   async send(payload: NotificationMessage, config: DiscordChannelConfig) {

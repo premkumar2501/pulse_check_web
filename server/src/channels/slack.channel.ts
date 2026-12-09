@@ -2,8 +2,8 @@ import { postJson } from "./httpSender.js";
 import type {
   ChannelSender,
   SlackChannelConfig,
-} from "./channel.types.js";
-import type { NotificationMessage } from "../../utils/messageTemplates.js";
+} from "../types/channel.types.js";
+import type { NotificationMessage } from "../utils/messageTemplates.js";
 
 export const slackChannel: ChannelSender<SlackChannelConfig> = {
   async send(payload: NotificationMessage, config: SlackChannelConfig) {

@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { alertChannelController } from "../controllers/alertChannel.controller.js";
 import { userAuth } from "../middleware/userAuth.js";
+import { alertChannelController } from "../controllers";
 
 const router = Router();
 
@@ -20,6 +20,6 @@ router.patch("/alert-channels/:id", alertChannelController.update);
 router.delete("/alert-channels/:id", alertChannelController.remove);
 
 // New router
-router.post("/create", alertChannelController.create);
+// router.post("/create", alertChannelController.create);
 
 export default router;

@@ -12,9 +12,9 @@ import {
   isEventSubscribed,
   isWithinCooldown,
   wasResolvedAnnounced,
-} from "./notification-policy.js";
-import { sendChannel } from "./channels/sendChannel.js";
-import { shouldSuppressMaintenanceAlerts } from "./maintenance.service.js";
+} from "../utils/notification-policy.js";
+import { sendChannel } from "../channels/sendChannel.js";
+import { maintenanceService } from "../services";
 
 const configSelect = "+config.webhookUrl +config.url +config.secret";
 
@@ -78,8 +78,7 @@ export async function deliverNotification(
     Incident.findById(job.incidentId).exec(),
     Monitor.findById(job.monitorId).exec(),
   ]);
-  const owner =
-    channel?.owner ?? incident?.owner ?? monitor?.owner;
+  const owner = channel?.owner ?? incident?.owner ?? monitor?.owner;
 
   if (!owner) {
     console.error(
@@ -97,14 +96,24 @@ export async function deliverNotification(
     return;
   }
   if (!incident || !monitor) {
-    await writeSkippedLog(channel.owner, channelId, job, "monitor or incident missing");
+    await writeSkippedLog(
+      channel.owner,
+      channelId,
+      job,
+      "monitor or incident missing",
+    );
     return;
   }
   if (
     !channel.owner.equals(incident.owner) ||
     !channel.owner.equals(monitor.owner)
   ) {
-    await writeSkippedLog(channel.owner, channelId, job, "resource ownership mismatch");
+    await writeSkippedLog(
+      channel.owner,
+      channelId,
+      job,
+      "resource ownership mismatch",
+    );
     return;
   }
   if (!channel.isActive) {
@@ -112,14 +121,24 @@ export async function deliverNotification(
     return;
   }
   if (!isEventSubscribed(channel.events, job.event)) {
-    await writeSkippedLog(channel.owner, channelId, job, "event not subscribed");
+    await writeSkippedLog(
+      channel.owner,
+      channelId,
+      job,
+      "event not subscribed",
+    );
     return;
   }
   if (monitor.isPaused) {
-    await writeSkippedLog(channel.owner, channelId, job, "monitor in maintenance");
+    await writeSkippedLog(
+      channel.owner,
+      channelId,
+      job,
+      "monitor in maintenance",
+    );
     return;
   }
-  if (await shouldSuppressMaintenanceAlerts(monitor._id)) {
+  if (await maintenanceService.shouldSuppressMaintenanceAlerts(monitor._id)) {
     await writeSkippedLog(channel.owner, channelId, job, "maintenance");
     return;
   }

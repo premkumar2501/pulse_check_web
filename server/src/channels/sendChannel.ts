@@ -1,7 +1,7 @@
-import type { AlertChannelType } from "../../models/alertChannel.model.js";
-import type { NotificationMessage } from "../../utils/messageTemplates.js";
-import type { DecryptedAlertChannelConfig } from "../../utils/alertChannelConfig.js";
-import { ChannelDeliveryError } from "./channel.types.js";
+import type { AlertChannelType } from "../models/alertChannel.model.js";
+import type { NotificationMessage } from "../utils/messageTemplates.js";
+import type { DecryptedAlertChannelConfig } from "../utils/alertChannelConfig.js";
+import { ChannelDeliveryError } from "../types/channel.types.js";
 import { discordChannel } from "./discord.channel.js";
 import { emailChannel } from "./email.channel.js";
 import { slackChannel } from "./slack.channel.js";

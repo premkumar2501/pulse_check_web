@@ -1,4 +1,4 @@
-import type { NotificationMessage } from "../../utils/messageTemplates.js";
+import type { NotificationMessage } from "../utils/messageTemplates.js";
 
 export interface EmailChannelConfig {
   to: string;
