@@ -11,9 +11,6 @@ export default function Typography({
   ...props
 }: TypographyProps) {
   const Component = variant;
-    const textStyle = {
-        h1: "text-4xl font-bold text-heading"
-    }
   return (
     <Component className={className} {...props}>
       {children}
