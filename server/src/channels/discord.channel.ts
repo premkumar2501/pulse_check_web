@@ -11,7 +11,14 @@ export const discordChannel: ChannelSender<DiscordChannelConfig> = {
       ...(payload.monitor
         ? [
             { name: "Monitor", value: payload.monitor.name, inline: true },
-            { name: "URL", value: payload.monitor.url, inline: false },
+            { name: payload.ssl ? "Hostname" : "URL", value: payload.monitor.url, inline: false },
+          ]
+        : []),
+      ...(payload.ssl
+        ? [
+            { name: "Expires (UTC)", value: payload.ssl.validTo, inline: false },
+            { name: "Days remaining", value: String(payload.ssl.daysRemaining), inline: true },
+            ...(payload.ssl.issuer ? [{ name: "Issuer", value: payload.ssl.issuer, inline: false }] : []),
           ]
         : []),
       ...(payload.incident
@@ -34,7 +41,11 @@ export const discordChannel: ChannelSender<DiscordChannelConfig> = {
           ]
         : []),
     ];
-    const color = payload.event === "incident_opened" ? 0xb91c1c : 0x15803d;
+    const color = payload.event === "incident_opened" || payload.event === "ssl_expired"
+      ? 0xb91c1c
+      : payload.event === "ssl_expiring"
+        ? 0xb45309
+        : 0x15803d;
     const body = JSON.stringify({
       allowed_mentions: { parse: [] },
       embeds: [

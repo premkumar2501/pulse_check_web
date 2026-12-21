@@ -4,10 +4,10 @@ import { AlertChannel } from "../models/alertChannel.model.js";
 import { AlertLog } from "../models/alertLog.model.js";
 import { Incident } from "../models/incident.model.js";
 import { Monitor } from "../models/monitor.model.js";
-import type { NotificationJobData } from "../queues/notification.queue.js";
+import type { NotificationEvent, NotificationJobData } from "../queues/notification.queue.js";
 import { decryptAlertChannelConfig } from "../utils/alertChannelConfig.js";
 import { HttpError } from "../utils/httpError.js";
-import { buildIncidentMessage } from "../utils/messageTemplates.js";
+import { buildIncidentMessage, buildSslMessage, type SslNotificationEvent } from "../utils/messageTemplates.js";
 import {
   isEventSubscribed,
   isWithinCooldown,
@@ -45,8 +45,9 @@ async function writeSkippedLog(
       owner,
       channel: channelId,
       monitor: new Types.ObjectId(data.monitorId),
-      incident: new Types.ObjectId(data.incidentId),
+      ...(data.incidentId ? { incident: new Types.ObjectId(data.incidentId) } : {}),
       event: data.event,
+      ...(data.dedupeKey === undefined ? {} : { dedupeKey: data.dedupeKey }),
       status: "skipped",
       reason,
       attempts: 0,
@@ -54,6 +55,96 @@ async function writeSkippedLog(
   } catch (error: unknown) {
     if (!isDuplicateKeyError(error)) throw error;
   }
+}
+
+function isSslEvent(event: NotificationEvent): event is SslNotificationEvent {
+  return event === "ssl_expiring" || event === "ssl_expired";
+}
+
+async function deliverSslNotification(
+  job: NotificationJobData,
+  attemptsMade: number,
+  maxAttempts: number,
+): Promise<void> {
+  if (!Types.ObjectId.isValid(job.channelId) || !Types.ObjectId.isValid(job.monitorId) || !job.dedupeKey) {
+    throw new HttpError(400, "SSL notification job contains invalid identifiers.");
+  }
+  const channelId = new Types.ObjectId(job.channelId);
+  const monitorId = new Types.ObjectId(job.monitorId);
+  const [channel, monitor] = await Promise.all([
+    AlertChannel.findById(channelId).select(configSelect).exec(),
+    Monitor.findById(monitorId).exec(),
+  ]);
+  const owner = channel?.owner ?? monitor?.owner;
+  if (!owner) return;
+  const writeLog = async (status: "sent" | "failed" | "skipped", reason?: string) => {
+    try {
+      await AlertLog.create({
+        owner,
+        channel: channelId,
+        monitor: monitorId,
+        event: job.event,
+        ...(job.dedupeKey === undefined ? {} : { dedupeKey: job.dedupeKey }),
+        status,
+        ...(reason === undefined ? {} : { reason }),
+        attempts: status === "skipped" ? 0 : attemptsMade + 1,
+      });
+    } catch (error: unknown) {
+      if (!isDuplicateKeyError(error)) throw error;
+    }
+  };
+
+  if (!channel || !monitor) {
+    if (channel) await writeLog("skipped", "monitor missing");
+    return;
+  }
+  if (!channel.owner.equals(monitor.owner)) {
+    await writeLog("skipped", "resource ownership mismatch");
+    return;
+  }
+  if (!channel.isActive) {
+    await writeLog("skipped", "channel inactive");
+    return;
+  }
+  if (!isEventSubscribed(channel.events, "incident_opened")) {
+    await writeLog("skipped", "SSL notifications require incident_opened subscription");
+    return;
+  }
+  if (monitor.isPaused) {
+    await writeLog("skipped", "monitor paused");
+    return;
+  }
+  if (await maintenanceService.shouldSuppressMaintenanceAlerts(monitor._id)) {
+    await writeLog("skipped", "maintenance");
+    return;
+  }
+  if (!monitor.ssl.enabled || !monitor.ssl.validTo) {
+    await writeLog("skipped", "SSL checking disabled or certificate unavailable");
+    return;
+  }
+  const existing = await AlertLog.findOne({ channel: channelId, dedupeKey: job.dedupeKey })
+    .select("status")
+    .lean();
+  if (existing) return;
+
+  try {
+    const payload = buildSslMessage(monitor, job.event as SslNotificationEvent, env.APP_URL);
+    await sendChannel(channel.type, payload, decryptAlertChannelConfig(channel.type, channel.config));
+  } catch (error: unknown) {
+    const reason = shortDeliveryError(error);
+    if (attemptsMade + 1 < maxAttempts) throw new Error(reason);
+    await writeLog("failed", reason);
+    channel.lastUsedAt = new Date();
+    channel.lastStatus = "failed";
+    channel.lastError = reason;
+    await channel.save();
+    return;
+  }
+  await writeLog("sent");
+  channel.lastUsedAt = new Date();
+  channel.lastStatus = "sent";
+  channel.set("lastError", undefined);
+  await channel.save();
 }
 
 /**
@@ -64,8 +155,13 @@ export async function deliverNotification(
   attemptsMade: number,
   maxAttempts: number,
 ): Promise<void> {
+  if (isSslEvent(job.event)) {
+    await deliverSslNotification(job, attemptsMade, maxAttempts);
+    return;
+  }
   if (
     !Types.ObjectId.isValid(job.channelId) ||
+    !job.incidentId ||
     !Types.ObjectId.isValid(job.incidentId) ||
     !Types.ObjectId.isValid(job.monitorId)
   ) {

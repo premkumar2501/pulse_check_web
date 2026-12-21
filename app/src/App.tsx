@@ -57,6 +57,7 @@ const MaintenanceWindowDetailPage = lazy(() =>
 const MaintenanceWindowFormPage = lazy(() =>
   import("./pages/maintenance-window-form").then((module) => ({ default: module.MaintenanceWindowFormPage })),
 );
+const SslPage = lazy(() => import("./pages/ssl").then((module) => ({ default: module.SslPage })));
 
 function ProtectedDashboard() {
   const { user, loading } = useAuth();
@@ -220,6 +221,12 @@ function ProtectedMaintenance({ children }: { children: ReactNode }) {
   return user ? <Suspense fallback={<main className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading maintenance windows...</main>}>{children}</Suspense> : <Navigate to="/login" replace />;
 }
 
+function ProtectedSsl() {
+  const { user, loading } = useAuth();
+  if (loading) return <main className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading your workspace...</main>;
+  return user ? <Suspense fallback={<main className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading certificates...</main>}><SslPage /></Suspense> : <Navigate to="/login" replace />;
+}
+
 function App() {
   return (
     <Theme appearance="light" accentColor="violet" radius="large">
@@ -237,6 +244,7 @@ function App() {
           element={<AuthPage mode="reset-password" />}
         />
         <Route path="/dashboard" element={<ProtectedDashboard />} />
+        <Route path="/ssl" element={<ProtectedSsl />} />
         <Route
           path="/dashboard/monitors/:id"
           element={<ProtectedMonitorDetail />}

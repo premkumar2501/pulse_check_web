@@ -6,3 +6,4 @@ export { default as monitorStatsController } from "./monitorStats.controller";
 export { default as publicStatusController } from "./publicStatus.controller";
 export { default as statusPageController } from "./statusPage.controller";
 export { default as maintenanceWindowController } from "./maintenanceWindow.controller";
+export { default as sslController } from "./ssl.controller.js";

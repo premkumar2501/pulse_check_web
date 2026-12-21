@@ -118,7 +118,8 @@ function isBlockedAddress(address: string): boolean {
   return true;
 }
 
-export async function assertSafeUrl(rawUrl: string): Promise<void> {
+/** Validates a public HTTP(S) target and returns the same DNS results it checked. */
+export async function assertSafeUrl(rawUrl: string): Promise<LookupAddress[]> {
   let parsedUrl: URL;
   try {
     parsedUrl = new URL(rawUrl);
@@ -155,5 +156,6 @@ export async function assertSafeUrl(rawUrl: string): Promise<void> {
     throw new HttpError(400, "The monitor URL resolves to a restricted address.");
   }
 
-  // The worker must repeat this check at request time to defend against DNS rebinding.
+  // Returning these checked answers lets callers pin a socket to one of them, avoiding a second DNS lookup and rebinding window.
+  return addresses;
 }

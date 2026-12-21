@@ -5,7 +5,7 @@ import {
   deriveComponentStatus,
   deriveOverallStatus,
   derivePublicDayStatus,
-} from "./statusPage.js";
+} from "../utils/statusPage.js";
 
 test("daily and overall status derivation follows configured thresholds", () => {
   assert.equal(derivePublicDayStatus(null), "no_data");
@@ -44,6 +44,11 @@ test("public payload is allow-listed and emits exactly the requested day count",
     monitorId: "64f123456789012345678901",
     url: "https://internal.example.test/private",
     error: "INTERNAL_STACK_TRACE_SHOULD_NOT_APPEAR",
+    ssl: {
+      issuer: "PRIVATE_SSL_ISSUER_SHOULD_NOT_APPEAR",
+      fingerprint256: "PRIVATE_SSL_FINGERPRINT_SHOULD_NOT_APPEAR",
+      validTo: "PRIVATE_SSL_EXPIRY_SHOULD_NOT_APPEAR",
+    },
   };
   const page = {
     title: "Status",
@@ -86,6 +91,9 @@ test("public payload is allow-listed and emits exactly the requested day count",
   assert.equal(serialized.includes("internal.example.test"), false);
   assert.equal(serialized.includes(component.monitorId), false);
   assert.equal(serialized.includes("INTERNAL_STACK_TRACE_SHOULD_NOT_APPEAR"), false);
+  assert.equal(serialized.includes("PRIVATE_SSL_ISSUER_SHOULD_NOT_APPEAR"), false);
+  assert.equal(serialized.includes("PRIVATE_SSL_FINGERPRINT_SHOULD_NOT_APPEAR"), false);
+  assert.equal(serialized.includes("PRIVATE_SSL_EXPIRY_SHOULD_NOT_APPEAR"), false);
   assert.equal(serialized.includes("INTERNAL_INCIDENT_TEXT_SHOULD_NOT_APPEAR"), false);
   assert.equal(serialized.includes("internal-incident-id-should-not-appear"), false);
   assert.equal(serialized.includes("private incident note"), false);

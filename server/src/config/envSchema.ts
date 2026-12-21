@@ -88,6 +88,7 @@ export const envSchema = z
     OTP_SECRET: secretValue("OTP_SECRET"),
     ENCRYPTION_KEY: base64EncryptionKey,
     WORKER_CONCURRENCY: positiveInt("WORKER_CONCURRENCY", 10),
+    SSL_WORKER_CONCURRENCY: positiveInt("SSL_WORKER_CONCURRENCY", 5),
     NOTIFY_CONCURRENCY: positiveInt("NOTIFY_CONCURRENCY", 5),
     APP_URL: z.string().url().default("http://localhost:5173"),
     SMTP_HOST: z.string().min(1).optional(),

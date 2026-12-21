@@ -12,6 +12,7 @@ export const webhookChannel: ChannelSender<WebhookChannelConfig> = {
       event: payload.event,
       incident: payload.incident,
       monitor: payload.monitor,
+      ...(payload.ssl === undefined ? {} : { ssl: payload.ssl }),
       sentAt: payload.sentAt,
     });
     const headers: Record<string, string> = {};

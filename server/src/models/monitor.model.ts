@@ -4,6 +4,33 @@ import mongoose, {
   type HydratedDocument,
 } from "mongoose";
 
+const sslSchema = new Schema(
+  {
+    enabled: { type: Boolean, default: false, required: true },
+    status: {
+      type: String,
+      enum: ["unknown", "valid", "expiring", "expired", "invalid", "error"],
+      default: "unknown",
+      required: true,
+    },
+    validFrom: Date,
+    validTo: Date,
+    issuer: { type: String, maxlength: 200 },
+    subject: { type: String, maxlength: 200 },
+    fingerprint256: { type: String, maxlength: 128 },
+    authorized: Boolean,
+    authorizationError: { type: String, maxlength: 80 },
+    lastCheckedAt: Date,
+    lastError: {
+      type: String,
+      enum: ["TIMEOUT", "DNS_FAILED", "CONNECTION_REFUSED", "TLS_ERROR", "UNSAFE_URL", "NOT_HTTPS"],
+      maxlength: 40,
+    },
+    lastAlertThreshold: { type: Number, default: null },
+  },
+  { _id: false },
+);
+
 const assertionSchema = new Schema(
   {
     type: {
@@ -32,6 +59,17 @@ export const monitorSchema = new Schema(
     },
     name: { type: String, required: true, trim: true, minlength: 1, maxlength: 100 },
     url: { type: String, required: true, trim: true },
+    ssl: { type: sslSchema, default: () => ({}) },
+    sslWarnDays: {
+      type: [{ type: Number, enum: [30, 14, 7, 3, 1] }],
+      default: () => [30, 14, 7, 3, 1],
+      validate: {
+        validator: (days: number[]) =>
+          new Set(days).size === days.length &&
+          days.every((day, index) => index === 0 || day < (days[index - 1] ?? Infinity)),
+        message: "SSL warning days must be unique and sorted descending.",
+      },
+    },
     method: {
       type: String,
       enum: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"],

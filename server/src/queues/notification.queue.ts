@@ -3,14 +3,17 @@ import type Redis from "ioredis";
 import { createRedisConnection } from "../config/redis.js";
 import type { AlertEvent } from "../models/alertChannel.model.js";
 
+export type NotificationEvent = AlertEvent | "ssl_expiring" | "ssl_expired";
+
 export const NOTIFICATION_QUEUE_NAME = "notifications";
 export const NOTIFICATION_JOB_NAME = "deliver-alert";
 
 export interface NotificationJobData {
   channelId: string;
-  incidentId: string;
+  incidentId?: string;
   monitorId: string;
-  event: AlertEvent;
+  event: NotificationEvent;
+  dedupeKey?: string;
 }
 
 export const notificationQueueRedisConnection: Redis = createRedisConnection();

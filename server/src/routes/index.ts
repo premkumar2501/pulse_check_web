@@ -7,6 +7,7 @@ import alertChannelRouter from "./alertChannel.routes.js";
 import statusPageRouter from "./statusPage.routes.js";
 import publicStatusRouter from "./publicStatus.routes.js";
 import maintenanceWindowRouter from "./maintenanceWindow.routes.js";
+import sslRouter from "./ssl.routes.js";
 
 const router = Router();
 
@@ -15,6 +16,7 @@ router.use(alertChannelRouter);
 router.use("/status-pages", statusPageRouter);
 router.use("/public/status", publicStatusRouter);
 router.use("/maintenance-windows", maintenanceWindowRouter);
+router.use("/ssl", sslRouter);
 router.use("/monitors", monitorStatsRouter);
 
 const routes = [

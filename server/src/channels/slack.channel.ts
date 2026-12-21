@@ -7,7 +7,11 @@ import type { NotificationMessage } from "../utils/messageTemplates.js";
 
 export const slackChannel: ChannelSender<SlackChannelConfig> = {
   async send(payload: NotificationMessage, config: SlackChannelConfig) {
-    const color = payload.event === "incident_opened" ? "#B91C1C" : "#15803D";
+    const color = payload.event === "incident_opened" || payload.event === "ssl_expired"
+      ? "#B91C1C"
+      : payload.event === "ssl_expiring"
+        ? "#B45309"
+        : "#15803D";
     const fields = [
       ...(payload.monitor
         ? [
@@ -15,7 +19,7 @@ export const slackChannel: ChannelSender<SlackChannelConfig> = {
               type: "plain_text",
               text: `Monitor\n${payload.monitor.name}`,
             },
-            { type: "plain_text", text: `URL\n${payload.monitor.url}` },
+            { type: "plain_text", text: `${payload.ssl ? "Hostname" : "URL"}\n${payload.monitor.url}` },
           ]
         : []),
       ...(payload.incident
@@ -36,6 +40,13 @@ export const slackChannel: ChannelSender<SlackChannelConfig> = {
                     text: `Duration\n${payload.incident.durationSec} sec`,
                   },
                 ]),
+          ]
+        : []),
+      ...(payload.ssl
+        ? [
+            { type: "plain_text", text: `Expires (UTC)\n${payload.ssl.validTo}` },
+            { type: "plain_text", text: `Days remaining\n${payload.ssl.daysRemaining}` },
+            ...(payload.ssl.issuer ? [{ type: "plain_text", text: `Issuer\n${payload.ssl.issuer}` }] : []),
           ]
         : []),
     ];

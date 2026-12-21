@@ -18,9 +18,18 @@ const monitorAssertionSchema = z
   })
   .strict();
 
+const sslWarnDaysSchema = z
+  .array(z.union([z.literal(30), z.literal(14), z.literal(7), z.literal(3), z.literal(1)]))
+  .refine((days) => new Set(days).size === days.length, {
+    message: "SSL warning thresholds must be unique.",
+  })
+  .transform((days) => [...days].sort((left, right) => right - left));
+
 const monitorFields = {
   name: z.string().trim().min(1).max(100),
   url: z.string().trim().url(),
+  sslCheck: z.boolean().default(false),
+  sslWarnDays: sslWarnDaysSchema.default([30, 14, 7, 3, 1]),
   method: monitorMethodSchema,
   headers: z.record(z.string(), z.string()),
   body: z.string(),
@@ -58,6 +67,13 @@ export const createMonitorSchema = z
   })
   .strict()
   .superRefine((monitor, context) => {
+    if (monitor.sslCheck && !monitor.url.toLowerCase().startsWith("https://")) {
+      context.addIssue({
+        code: "custom",
+        path: ["sslCheck"],
+        message: "SSL checking can only be enabled for HTTPS URLs.",
+      });
+    }
     if (monitor.body !== undefined && !["POST", "PUT", "PATCH"].includes(monitor.method ?? "GET")) {
       context.addIssue({
         code: "custom",
@@ -75,6 +91,13 @@ export const updateMonitorSchema = z
     message: "At least one monitor field must be provided.",
   })
   .superRefine((monitor, context) => {
+    if (monitor.sslCheck === true && monitor.url !== undefined && !monitor.url.toLowerCase().startsWith("https://")) {
+      context.addIssue({
+        code: "custom",
+        path: ["sslCheck"],
+        message: "SSL checking can only be enabled for HTTPS URLs.",
+      });
+    }
     if (
       monitor.body !== undefined &&
       monitor.method !== undefined &&

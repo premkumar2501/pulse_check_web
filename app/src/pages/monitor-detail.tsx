@@ -35,6 +35,8 @@ import type { Incident } from "../lib/incidentApi";
 import { getCauseLabel } from "../lib/incidentAlertHelpers";
 import { useMaintenanceWindows } from "../hooks/useMaintenanceWindows";
 import { MaintenanceBanner, MaintenanceStatusBadge } from "../components/maintenance-windows";
+import { SslBanner, SslCertificateCard } from "../components/ssl-monitoring";
+import { useMonitorSsl, useSslCheckNow } from "../hooks/useSsl";
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error
@@ -120,6 +122,8 @@ export function MonitorDetailPage() {
     return () => window.clearTimeout(timer);
   }, [activeMaintenance.refresh, nextUpcomingWindow]);
   const monitor = monitorResult?.id === id ? monitorResult.monitor : null;
+  const ssl = useMonitorSsl(id, monitor?.ssl?.enabled ?? false);
+  const sslCheck = useSslCheckNow(id, ssl.refresh);
   const activeIncidentId = monitor?.activeIncident ?? "";
   const activeIncidentState = useIncident(activeIncidentId);
   const activeIncident =
@@ -243,6 +247,18 @@ export function MonitorDetailPage() {
     }
   };
 
+  const turnOnSsl = async () => {
+    if (!monitor) return;
+    try {
+      const updated = await monitorApi.update(monitor._id, { sslCheck: true });
+      setMonitorResult({ id, monitor: updated });
+      ssl.retry();
+      setNotice("SSL certificate monitoring is on.");
+    } catch (error: unknown) {
+      setNotice(getErrorMessage(error));
+    }
+  };
+
   const allUpdatedAt = [monitorUpdatedAt, stats.updatedAt, checks.updatedAt]
     .filter((date): date is Date => date !== null)
     .sort((left, right) => right.getTime() - left.getTime())[0];
@@ -358,6 +374,8 @@ export function MonitorDetailPage() {
               </p>
             )}
 
+            {monitor && <SslBanner info={ssl.data} />}
+
             {monitor?.isPaused && (
               <section className="mt-6 flex flex-col justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center">
                 <div>
@@ -410,6 +428,23 @@ export function MonitorDetailPage() {
               <p role="status" className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
                 {incidentNotice}
               </p>
+            )}
+
+            {monitor && (
+              <SslCertificateCard
+                monitor={monitor}
+                info={ssl.data}
+                loading={ssl.loading}
+                error={ssl.error}
+                onRetry={ssl.retry}
+                onCheck={() => void sslCheck.check(ssl.data?.enabled ? ssl.data.lastCheckedAt : null)}
+                checking={sslCheck.checking}
+                cooldown={sslCheck.cooldown}
+                checkError={sslCheck.error}
+                checkMessage={sslCheck.message}
+                onTurnOn={() => void turnOnSsl()}
+                checksPaused={Boolean(activeWindow)}
+              />
             )}
 
             {monitor && (

@@ -51,12 +51,18 @@ const detail = catchAsync(async (req, res) => {
 
 const update = catchAsync(async (req, res) => {
   const updates = updateMonitorSchema.parse(req.body);
-  const monitor = await updateMonitor(
+  const result = await updateMonitor(
     getOwnerId(req),
     getMonitorId(req),
     updates,
   );
-  sendSuccess(res, monitor, "Monitor updated.");
+  sendSuccess(
+    res,
+    result.monitor,
+    result.sslDisabledForHttp
+      ? "Monitor updated. SSL checking was turned off because the URL uses HTTP."
+      : "Monitor updated.",
+  );
 });
 
 const remove = catchAsync(async (req, res) => {

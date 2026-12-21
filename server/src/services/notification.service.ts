@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { AlertChannel } from "../models/alertChannel.model.js";
 import { notificationQueue } from "../queues/notification.queue.js";
 import { isEventSubscribed } from "../utils/notification-policy.js";
@@ -5,6 +6,8 @@ import type { AlertEvent } from "../models/alertChannel.model.js";
 import type { IncidentDocument } from "../models/incident.model.js";
 import type { MonitorDocument } from "../models/monitor.model.js";
 import type { NotificationJobData } from "../queues/notification.queue.js";
+import type { SslNotificationEvent } from "../utils/messageTemplates.js";
+import { Monitor } from "../models/monitor.model.js";
 
 async function enqueueIncidentNotifications(
   incident: IncidentDocument,
@@ -84,4 +87,57 @@ export async function notifyIncidentResolved(
   monitor: MonitorDocument,
 ): Promise<void> {
   await enqueueIncidentNotifications(incident, monitor, "incident_resolved");
+}
+
+/** Enqueues an SSL notification for active attached channels subscribed to incident_opened, without including certificate data in the job. */
+export async function enqueueSslNotifications(
+  monitorId: string,
+  event: SslNotificationEvent,
+  threshold: number | null,
+): Promise<void> {
+  try {
+    const monitor = await Monitor.findById(monitorId)
+      .select("owner alertChannels ssl.fingerprint256")
+      .exec();
+    if (!monitor || monitor.alertChannels.length === 0) return;
+    const channels = await AlertChannel.find({
+      _id: { $in: monitor.alertChannels },
+      owner: monitor.owner,
+      isActive: true,
+    })
+      .select("_id events")
+      .lean();
+    const dedupeSuffix = event === "ssl_expiring" ? String(threshold ?? "none") : "expired";
+    const dedupeKey = `ssl:${monitorId}:${monitor.ssl.fingerprint256 ?? "unknown"}:${event}:${dedupeSuffix}`;
+    const jobSuffix = createHash("sha256").update(dedupeKey).digest("hex");
+    for (const channel of channels) {
+      if (!isEventSubscribed(channel.events, "incident_opened")) continue;
+      const data: NotificationJobData = {
+        channelId: String(channel._id),
+        monitorId,
+        event,
+        dedupeKey,
+      };
+      try {
+        await notificationQueue.add("deliver-alert", data, {
+          jobId: `ssl-${String(channel._id)}-${jobSuffix}`,
+        });
+      } catch (error: unknown) {
+        console.error(JSON.stringify({
+          event: "ssl_notification_enqueue_failed",
+          channelId: String(channel._id),
+          monitorId,
+          notificationEvent: event,
+          errorName: error instanceof Error ? error.name : "UnknownError",
+        }));
+      }
+    }
+  } catch (error: unknown) {
+    console.error(JSON.stringify({
+      event: "ssl_notification_enqueue_failed",
+      monitorId,
+      notificationEvent: event,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    }));
+  }
 }

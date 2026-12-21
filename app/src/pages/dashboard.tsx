@@ -7,7 +7,7 @@ import {
   Dialog,
   Text,
 } from "@radix-ui/themes";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { MonitorForm } from "../components/monitor-form";
 import { WorkspaceNavigation } from "../components/workspace-navigation";
 import { useAuth } from "../context/useAuth";
@@ -22,6 +22,8 @@ import {
   type MonitorStatus,
   type MonitorWriteInput,
 } from "../lib/monitorApi";
+import { CertificatesWidget } from "../components/ssl-monitoring";
+import { sslIndicatorLabel } from "../lib/sslHelpers";
 
 const initialFilters: MonitorFilters = {
   page: 1,
@@ -60,6 +62,7 @@ function formatInterval(seconds: number): string {
 export function Dashboard() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [filters, setFilters] = useState(initialFilters);
   const [searchInput, setSearchInput] = useState("");
   const [tagInput, setTagInput] = useState("");
@@ -126,6 +129,24 @@ export function Dashboard() {
       active = false;
     };
   }, [filters, refreshVersion]);
+
+  useEffect(() => {
+    const editId = searchParams.get("edit");
+    if (!editId) return;
+    let active = true;
+    monitorApi.get(editId).then((monitor) => {
+      if (!active) return;
+      setEditingMonitor(monitor);
+      setEditorOpen(true);
+    }).catch((loadError: unknown) => {
+      if (active) setError(errorMessage(loadError));
+    });
+    setSearchParams((current) => {
+      current.delete("edit");
+      return current;
+    }, { replace: true });
+    return () => { active = false; };
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     const refresh = () => {
@@ -354,6 +375,8 @@ export function Dashboard() {
           <SummaryCard label="Account" value={user?.email ?? "—"} />
         </div>
 
+        <CertificatesWidget />
+
         <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <form
             onSubmit={applyFilters}
@@ -521,6 +544,7 @@ export function Dashboard() {
                           {displayedStatus === "maintenance" ? "◷ Maintenance" : displayedStatus}
                         </Badge>
                         <Badge color="gray" variant="outline">{monitor.method}</Badge>
+                        {monitor.ssl?.enabled && sslIndicatorLabel(monitor.ssl.status) && <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-950" title={`SSL certificate ${monitor.ssl.status}`}><span aria-hidden="true">⚠</span><span>{sslIndicatorLabel(monitor.ssl.status)}</span></span>}
                       </div>
                       <p className="mt-1.5 truncate text-sm text-slate-500">{monitor.url}</p>
                       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500">

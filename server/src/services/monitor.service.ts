@@ -12,6 +12,7 @@ import {
   scheduleMonitor,
   unscheduleMonitor,
 } from "./scheduler.service.js";
+import { enqueueImmediateSslCheck } from "../queues/ssl.queue.js";
 
 const USER_MONITOR_LIMIT = 10;
 
@@ -69,6 +70,8 @@ export async function createMonitor(
     owner,
     name: input.name,
     url: input.url,
+    ssl: { enabled: input.sslCheck },
+    sslWarnDays: input.sslWarnDays,
     ...(input.method === undefined ? {} : { method: input.method }),
     ...(input.headers === undefined ? {} : { headers: input.headers }),
     ...(input.body === undefined ? {} : { body: input.body }),
@@ -95,6 +98,7 @@ export async function createMonitor(
       : { alertChannels: input.alertChannels }),
   });
   await scheduleMonitor(monitor);
+  if (monitor.ssl.enabled) await enqueueImmediateSslCheck(monitor.id);
   return monitor;
 }
 
@@ -164,7 +168,7 @@ export async function updateMonitor(
   ownerId: string,
   monitorId: string,
   updates: UpdateMonitorInput,
-): Promise<MonitorDocument> {
+): Promise<{ monitor: MonitorDocument; sslDisabledForHttp: boolean }> {
   const _id = toObjectId(monitorId);
   const monitor = await Monitor.findOne({
     _id,
@@ -173,6 +177,13 @@ export async function updateMonitor(
   if (!monitor) throw new HttpError(404, "Monitor not found.");
 
   const nextMethod = updates.method ?? monitor.method;
+  const nextUrl = updates.url ?? monitor.url;
+  const urlChanged = updates.url !== undefined && updates.url !== monitor.url;
+  const sslWasEnabled = monitor.ssl.enabled;
+  const nextUrlIsHttps = new URL(nextUrl).protocol === "https:";
+  if (updates.sslCheck === true && !nextUrlIsHttps) {
+    throw new HttpError(400, "SSL checking can only be enabled for HTTPS URLs.");
+  }
   if (updates.body !== undefined && !isBodyMethod(nextMethod)) {
     throw new HttpError(
       400,
@@ -184,7 +195,7 @@ export async function updateMonitor(
   }
 
   const needsReschedule =
-    (updates.url !== undefined && updates.url !== monitor.url) ||
+    urlChanged ||
     (updates.method !== undefined && updates.method !== monitor.method) ||
     (updates.intervalSec !== undefined &&
       updates.intervalSec !== monitor.intervalSec) ||
@@ -192,14 +203,28 @@ export async function updateMonitor(
       !equalHeaders(monitor.headers, updates.headers)) ||
     (updates.body !== undefined && updates.body !== monitor.body);
 
-  monitor.set(updates);
+  const { sslCheck, ...monitorUpdates } = updates;
+  monitor.set(monitorUpdates);
+  let sslDisabledForHttp = false;
+  if (!nextUrlIsHttps && (sslCheck === true || monitor.ssl.enabled)) {
+    sslDisabledForHttp = monitor.ssl.enabled;
+    monitor.ssl.enabled = false;
+  } else if (sslCheck !== undefined) {
+    monitor.ssl.enabled = sslCheck;
+  }
   if (!isBodyMethod(nextMethod) && monitor.body !== undefined) {
     monitor.set("body", undefined);
   }
   await monitor.save();
 
   if (needsReschedule) await rescheduleMonitor(monitor);
-  return monitor;
+  if (
+    monitor.ssl.enabled &&
+    (!sslWasEnabled || urlChanged)
+  ) {
+    await enqueueImmediateSslCheck(monitor.id);
+  }
+  return { monitor, sslDisabledForHttp };
 }
 
 /**

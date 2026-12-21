@@ -1,9 +1,12 @@
 import type { IncidentDocument } from "../models/incident.model.js";
 import type { AlertEvent } from "../models/alertChannel.model.js";
 import type { MonitorDocument } from "../models/monitor.model.js";
+import { daysRemaining } from "./sslDates.js";
+
+export type SslNotificationEvent = "ssl_expiring" | "ssl_expired";
 
 export interface NotificationMessage {
-  event: AlertEvent | "test";
+  event: AlertEvent | SslNotificationEvent | "test";
   subject: string;
   title: string;
   text: string;
@@ -22,6 +25,12 @@ export interface NotificationMessage {
     resolvedAt?: string;
     durationSec?: number;
   } | null;
+  ssl?: {
+    hostname: string;
+    validTo: string;
+    daysRemaining: number;
+    issuer?: string;
+  };
 }
 
 function escapeHtml(value: string): string {
@@ -161,5 +170,62 @@ export function buildTestMessage(
     link,
     monitor: null,
     incident: null,
+  };
+}
+
+/** Builds an escaped SSL expiry/invalidity message containing only the hostname, never the saved URL path or query. */
+export function buildSslMessage(
+  monitor: MonitorDocument,
+  event: SslNotificationEvent,
+  appUrl: string,
+  sentAt = new Date(),
+): NotificationMessage {
+  if (!monitor.ssl.validTo) throw new Error("SSL expiry details are unavailable.");
+  const hostname = new URL(monitor.url).hostname;
+  const validTo = monitor.ssl.validTo.toISOString();
+  const remaining = daysRemaining(monitor.ssl.validTo, sentAt);
+  const issuer = monitor.ssl.issuer ?? "Unknown issuer";
+  const title = event === "ssl_expired"
+    ? monitor.ssl.status === "invalid"
+      ? `[SSL] ${monitor.name} certificate is INVALID`
+      : `[SSL] ${monitor.name} certificate has EXPIRED`
+    : `[SSL] ${monitor.name} certificate expires in ${remaining} day${remaining === 1 ? "" : "s"}`;
+  const link = `${appUrl.replace(/\/+$/, "")}/dashboard/monitors/${encodeURIComponent(String(monitor._id))}`;
+  const text = [
+    title,
+    `Monitor: ${monitor.name}`,
+    `Hostname: ${hostname}`,
+    `Expires (UTC): ${validTo}`,
+    `Days remaining: ${remaining}`,
+    `Issuer: ${issuer}`,
+    `View monitor: ${link}`,
+  ].join("\n");
+  const html = [
+    "<!doctype html><html><body>",
+    `<h1>${escapeHtml(title)}</h1>`,
+    `<p><strong>Monitor:</strong> ${escapeHtml(monitor.name)}</p>`,
+    `<p><strong>Hostname:</strong> ${escapeHtml(hostname)}</p>`,
+    `<p><strong>Expires (UTC):</strong> ${escapeHtml(validTo)}</p>`,
+    `<p><strong>Days remaining:</strong> ${remaining}</p>`,
+    `<p><strong>Issuer:</strong> ${escapeHtml(issuer)}</p>`,
+    `<p><a href="${escapeHtml(link)}">View monitor</a></p>`,
+    "</body></html>",
+  ].join("");
+  return {
+    event,
+    subject: title,
+    title,
+    text,
+    html,
+    sentAt: sentAt.toISOString(),
+    link,
+    monitor: { id: String(monitor._id), name: monitor.name, url: hostname },
+    incident: null,
+    ssl: {
+      hostname,
+      validTo,
+      daysRemaining: remaining,
+    ...(typeof monitor.ssl.issuer !== "string" ? {} : { issuer: monitor.ssl.issuer }),
+    },
   };
 }

@@ -10,7 +10,7 @@ export interface AlertChannelQuery {
 export interface AlertLogQuery {
   page: number;
   limit: number;
-  event?: "incident_opened" | "incident_resolved" | "test" | undefined;
+  event?: "incident_opened" | "incident_resolved" | "ssl_expiring" | "ssl_expired" | "test" | undefined;
   status?: "sent" | "failed" | "skipped" | undefined;
 }
 

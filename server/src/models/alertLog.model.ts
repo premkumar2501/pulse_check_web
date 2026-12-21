@@ -19,9 +19,10 @@ const alertLogSchema = new Schema(
     },
     monitor: { type: Schema.Types.ObjectId, ref: "Monitor" },
     incident: { type: Schema.Types.ObjectId, ref: "Incident" },
+    dedupeKey: { type: String, maxlength: 300 },
     event: {
       type: String,
-      enum: ["incident_opened", "incident_resolved", "test"],
+      enum: ["incident_opened", "incident_resolved", "ssl_expiring", "ssl_expired", "test"],
       required: true,
     },
     status: {
@@ -47,6 +48,10 @@ alertLogSchema.index(
 );
 alertLogSchema.index({ sentAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 });
 alertLogSchema.index({ owner: 1, channel: 1, sentAt: -1 });
+alertLogSchema.index(
+  { channel: 1, dedupeKey: 1 },
+  { unique: true, partialFilterExpression: { dedupeKey: { $type: "string" } } },
+);
 
 export type AlertLogRecord = InferSchemaType<typeof alertLogSchema>;
 export type AlertLogDocument = HydratedDocument<AlertLogRecord>;

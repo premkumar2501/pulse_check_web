@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button, Callout, Text, TextField } from "@radix-ui/themes";
 import { ApiError } from "../lib/apiClient";
 import { ChannelPicker } from "./alert-channels";
+import { SslToggleField, SslWarnDaysField } from "./ssl-monitoring";
+import { isHttpsUrl, validateWarnDays } from "../lib/sslHelpers";
 import {
   type Monitor,
   type MonitorAssertion,
@@ -125,6 +127,12 @@ export function MonitorForm({
 }: MonitorFormProps) {
   const [name, setName] = useState(monitor?.name ?? "");
   const [url, setUrl] = useState(monitor?.url ?? "");
+  const [sslCheck, setSslCheck] = useState(monitor?.ssl?.enabled ?? false);
+  const [sslWarnDays, setSslWarnDays] = useState(monitor?.sslWarnDays ?? [30, 14, 7, 3, 1]);
+  const [httpsEligible, setHttpsEligible] = useState(isHttpsUrl(monitor?.url ?? ""));
+  const [sslNotice, setSslNotice] = useState("");
+  const [sslToggleError, setSslToggleError] = useState("");
+  const [sslWarnError, setSslWarnError] = useState("");
   const [method, setMethod] = useState<MonitorMethod>(monitor?.method ?? "GET");
   const [intervalSec, setIntervalSec] = useState(
     String(monitor?.intervalSec ?? 300),
@@ -158,9 +166,25 @@ export function MonitorForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const eligible = isHttpsUrl(url);
+      setHttpsEligible(eligible);
+      if (!eligible && sslCheck) {
+        setSslCheck(false);
+        setSslNotice("SSL monitoring was turned off because this URL does not use HTTPS.");
+      } else if (eligible) {
+        setSslNotice("");
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [sslCheck, url]);
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
+    setSslToggleError("");
+    setSslWarnError("");
 
     try {
       const input: MonitorWriteInput = {
@@ -200,11 +224,24 @@ export function MonitorForm({
       if (alertChannels.length > 10) {
         throw new Error("A monitor can have at most 10 alert channels.");
       }
+      const warnValidation = validateWarnDays(sslWarnDays);
+      if (sslCheck && !warnValidation.valid) {
+        setSslWarnError("Choose at least one valid warning threshold.");
+        return;
+      }
+      input.sslCheck = sslCheck;
+      if (sslCheck) input.sslWarnDays = warnValidation.sorted;
 
       setSaving(true);
       await onSubmit(input, alertChannels);
-    } catch (submitError) {
-      setError(errorMessage(submitError));
+    } catch (submitError: unknown) {
+      if (submitError instanceof ApiError && submitError.errors?.length) {
+        const toggleMessage = submitError.errors.find((item) => item.field === "sslCheck" || item.field.startsWith("sslCheck."))?.message;
+        const warnMessage = submitError.errors.find((item) => item.field === "sslWarnDays" || item.field.startsWith("sslWarnDays."))?.message;
+        if (toggleMessage) setSslToggleError(toggleMessage);
+        if (warnMessage) setSslWarnError(warnMessage);
+        setError(toggleMessage || warnMessage ? "" : errorMessage(submitError));
+      } else setError(errorMessage(submitError));
     } finally {
       setSaving(false);
     }
@@ -339,6 +376,13 @@ export function MonitorForm({
           <Text as="p" size="1" color="gray">Up to 10 tags. Tags are normalized to lowercase.</Text>
         </label>
       </div>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4" aria-labelledby="ssl-settings-title">
+        <h2 id="ssl-settings-title" className="mb-3 text-base font-semibold text-slate-950">SSL certificate</h2>
+        <SslToggleField checked={sslCheck} disabled={!httpsEligible} onChange={(checked) => { setSslCheck(checked); setSslToggleError(""); if (checked) setSslWarnError(""); }} error={sslToggleError} />
+        {sslNotice && <p role="status" className="mt-2 text-sm text-amber-950">{sslNotice}</p>}
+        {sslCheck && <SslWarnDaysField value={sslWarnDays} onChange={(days) => { setSslWarnDays(days); setSslWarnError(""); }} error={sslWarnError} />}
+      </section>
 
       <ChannelPicker
         selected={alertChannels}

@@ -21,6 +21,8 @@ export interface Monitor {
   owner: string;
   name: string;
   url: string;
+  ssl?: MonitorSslSettings;
+  sslWarnDays?: number[];
   method: MonitorMethod;
   headers: Record<string, string>;
   body?: string;
@@ -45,9 +47,28 @@ export interface Monitor {
   updatedAt: string;
 }
 
+export interface MonitorSslSettings {
+  enabled: boolean;
+  status?: SslStatus;
+  validFrom?: string | null;
+  validTo?: string | null;
+  daysRemaining?: number | null;
+  issuer?: string | null;
+  subject?: string | null;
+  authorized?: boolean;
+  authorizationError?: string | null;
+  lastCheckedAt?: string | null;
+  lastError?: SslErrorCode | null;
+}
+
+export type SslStatus = "unknown" | "valid" | "expiring" | "expired" | "invalid" | "error";
+export type SslErrorCode = "TIMEOUT" | "DNS_FAILED" | "CONNECTION_REFUSED" | "TLS_ERROR" | "UNSAFE_URL" | "NOT_HTTPS";
+
 export interface MonitorWriteInput {
   name: string;
   url: string;
+  sslCheck?: boolean;
+  sslWarnDays?: number[];
   method?: MonitorMethod;
   headers?: Record<string, string>;
   body?: string;

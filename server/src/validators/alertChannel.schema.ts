@@ -124,7 +124,7 @@ export const alertChannelLogsQuerySchema = z
   .object({
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(10),
-    event: z.enum(["incident_opened", "incident_resolved", "test"]).optional(),
+    event: z.enum(["incident_opened", "incident_resolved", "ssl_expiring", "ssl_expired", "test"]).optional(),
     status: z.enum(["sent", "failed", "skipped"]).optional(),
   })
   .strict();
