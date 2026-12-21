@@ -33,6 +33,8 @@ import {
 import { useAlertChannels, useMonitorChannels } from "../hooks/useAlertChannels";
 import type { Incident } from "../lib/incidentApi";
 import { getCauseLabel } from "../lib/incidentAlertHelpers";
+import { useMaintenanceWindows } from "../hooks/useMaintenanceWindows";
+import { MaintenanceBanner, MaintenanceStatusBadge } from "../components/maintenance-windows";
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error
@@ -102,6 +104,21 @@ export function MonitorDetailPage() {
   const channelAssignment = useMonitorChannels();
   const stats = useMonitorStats(id, range);
   const checks = useMonitorChecks(id, checksPage, failedOnly);
+  const activeMaintenance = useMaintenanceWindows({ page: 1, limit: 10, status: "active", monitorId: id });
+  const upcomingMaintenance = useMaintenanceWindows({ page: 1, limit: 10, status: "upcoming", monitorId: id });
+  const activeWindow = activeMaintenance.items[0];
+  const nextUpcomingWindow = upcomingMaintenance.items.find((item) => {
+    const start = new Date(item.startsAt).getTime();
+    return start <= Date.now() + 7 * 24 * 60 * 60 * 1000;
+  });
+  useEffect(() => {
+    if (!nextUpcomingWindow) return;
+    const delay = Math.max(0, new Date(nextUpcomingWindow.startsAt).getTime() - Date.now() + 25);
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState === "visible") activeMaintenance.refresh();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [activeMaintenance.refresh, nextUpcomingWindow]);
   const monitor = monitorResult?.id === id ? monitorResult.monitor : null;
   const activeIncidentId = monitor?.activeIncident ?? "";
   const activeIncidentState = useIncident(activeIncidentId);
@@ -131,6 +148,11 @@ export function MonitorDetailPage() {
     () => setMonitorRefreshVersion((version) => version + 1),
     [],
   );
+
+  useEffect(() => {
+    document.addEventListener("pulse-monitors-changed", retryMonitor);
+    return () => document.removeEventListener("pulse-monitors-changed", retryMonitor);
+  }, [retryMonitor]);
 
   useEffect(() => {
     let active = true;
@@ -277,7 +299,7 @@ export function MonitorDetailPage() {
                       <h1 className="max-w-full break-words text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">
                         {monitor.name}
                       </h1>
-                      <StatusBadge status={monitor.isPaused ? "paused" : monitor.status} />
+                      {activeWindow ? <MaintenanceStatusBadge status="active" /> : <StatusBadge status={monitor.isPaused ? "paused" : monitor.status} />}
                     </div>
                     <p
                       className="mt-2 max-w-full truncate text-sm text-slate-600"
@@ -322,6 +344,18 @@ export function MonitorDetailPage() {
               <div className="mt-4">
                 <SectionError message={monitorError} onRetry={retryMonitor} />
               </div>
+            )}
+
+            {activeWindow && <MaintenanceBanner window={activeWindow} onExpire={activeMaintenance.refresh} />}
+            {!activeWindow && nextUpcomingWindow && (
+              <p className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950" role="status">
+                Upcoming maintenance starts {new Date(nextUpcomingWindow.startsAt).toLocaleString()}. <Link className="font-semibold underline" to={`/maintenance/${encodeURIComponent(nextUpcomingWindow._id)}`}>View window</Link>
+              </p>
+            )}
+            {(activeMaintenance.error || upcomingMaintenance.error) && (
+              <p className="mt-3 rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-700" role="alert">
+                Maintenance schedule could not be refreshed. <button type="button" className="font-semibold underline" onClick={() => { activeMaintenance.refresh(); upcomingMaintenance.refresh(); }}>Retry</button>
+              </p>
             )}
 
             {monitor?.isPaused && (

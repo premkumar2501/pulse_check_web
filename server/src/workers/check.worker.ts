@@ -65,6 +65,7 @@ async function processCheck(
       },
       "Skipped monitor check during maintenance.",
     );
+    console.log("Maintain skipped")
     return;
   }
 

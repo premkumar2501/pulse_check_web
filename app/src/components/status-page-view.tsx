@@ -401,12 +401,13 @@ export function StatusPageView({
                   className="rounded-xl border border-violet-200 bg-violet-50/60 p-4 sm:p-5"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h3 className="font-semibold text-slate-900">{window.title}</h3>
-                    <span className="rounded-full border border-violet-200 bg-white px-2.5 py-1 text-xs font-semibold text-violet-800">
+                    <h3 title={window.title} className="max-w-full truncate font-semibold text-slate-900">{window.title}</h3>
+                    <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-violet-200 bg-white px-2.5 py-1 text-xs font-semibold text-violet-900">
+                      <span aria-hidden="true">{window.status === "active" ? "Ⅱ" : "◷"}</span>
                       {window.status === "active" ? "Active" : "Upcoming"}
                     </span>
                   </div>
-                  <p className="mt-2 text-sm text-slate-600">
+                  <p title={window.componentNames.join(", ")} className="mt-2 break-words text-sm text-slate-600">
                     {window.componentNames.join(", ")}
                   </p>
                   <p className="mt-2 text-sm text-slate-600">
@@ -451,8 +452,6 @@ export function StatusPageView({
             </div>
           )}
         </section>
-
-        <IncidentGroups payload={payload} />
 
         <IncidentGroups payload={payload} />
 

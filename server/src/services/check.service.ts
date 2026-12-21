@@ -41,7 +41,6 @@ function isAssertionOperator(value: string): value is AssertionOperator {
 function toCheckAssertions(
   assertions: MonitorDocument["assertions"],
 ): CheckAssertion[] {
-  console.log(assertions, "ASSERTIONS");
   return assertions.map((assertion) => {
     const type = assertion.type;
     const operator = assertion.operator;

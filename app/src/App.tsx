@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Theme } from "@radix-ui/themes";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./context/useAuth";
@@ -46,6 +46,16 @@ const AlertChannelsPage = lazy(() =>
   import("./pages/alert-channels").then((module) => ({
     default: module.AlertChannelsPage,
   })),
+);
+
+const MaintenanceWindowsPage = lazy(() =>
+  import("./pages/maintenance-windows").then((module) => ({ default: module.MaintenanceWindowsPage })),
+);
+const MaintenanceWindowDetailPage = lazy(() =>
+  import("./pages/maintenance-window-detail").then((module) => ({ default: module.MaintenanceWindowDetailPage })),
+);
+const MaintenanceWindowFormPage = lazy(() =>
+  import("./pages/maintenance-window-form").then((module) => ({ default: module.MaintenanceWindowFormPage })),
 );
 
 function ProtectedDashboard() {
@@ -204,6 +214,12 @@ function ProtectedAlertChannels() {
   );
 }
 
+function ProtectedMaintenance({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) return <main className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading your workspace...</main>;
+  return user ? <Suspense fallback={<main className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading maintenance windows...</main>}>{children}</Suspense> : <Navigate to="/login" replace />;
+}
+
 function App() {
   return (
     <Theme appearance="light" accentColor="violet" radius="large">
@@ -228,6 +244,10 @@ function App() {
         <Route path="/incidents" element={<ProtectedIncidents />} />
         <Route path="/incidents/:id" element={<ProtectedIncidentDetail />} />
         <Route path="/settings/alerts" element={<ProtectedAlertChannels />} />
+        <Route path="/maintenance" element={<ProtectedMaintenance><MaintenanceWindowsPage /></ProtectedMaintenance>} />
+        <Route path="/maintenance/new" element={<ProtectedMaintenance><MaintenanceWindowFormPage /></ProtectedMaintenance>} />
+        <Route path="/maintenance/:id" element={<ProtectedMaintenance><MaintenanceWindowDetailPage /></ProtectedMaintenance>} />
+        <Route path="/maintenance/:id/edit" element={<ProtectedMaintenance><MaintenanceWindowFormPage /></ProtectedMaintenance>} />
         <Route path="/status-pages" element={<ProtectedStatusPages />} />
         <Route
           path="/status-pages/new"

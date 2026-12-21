@@ -86,7 +86,7 @@ function serializeInput<T extends MaintenanceWindowInput | MaintenanceWindowUpda
 export const maintenanceWindowsApi = {
   async list(filters: MaintenanceWindowFilters = {}): Promise<MaintenanceWindowPage> {
     const page = filters.page ?? 1;
-    const limit = filters.limit ?? 20;
+    const limit = filters.limit ?? 10;
     const params = new URLSearchParams({
       page: String(page),
       limit: String(limit),

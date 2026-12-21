@@ -14,6 +14,7 @@ import { useAuth } from "../context/useAuth";
 import { ApiError } from "../lib/apiClient";
 import { formatAbsoluteTime, formatRelativeTime } from "../lib/monitorFormatters";
 import { alertChannelsApi } from "../lib/alertChannelsApi";
+import { useMaintenanceWindows } from "../hooks/useMaintenanceWindows";
 import {
   monitorApi,
   type Monitor,
@@ -86,6 +87,9 @@ export function Dashboard() {
   const [loadingEditor, setLoadingEditor] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Monitor | null>(null);
   const [deleteError, setDeleteError] = useState("");
+  const maintenance = useMaintenanceWindows({ page: 1, limit: 50, status: "active" });
+  const upcomingMaintenance = useMaintenanceWindows({ page: 1, limit: 50, status: "upcoming" });
+  const maintenanceMonitorIds = new Set(maintenance.items.flatMap((item) => item.monitors.map((monitor) => monitor._id)));
 
   const updateFilters = (
     update: (current: MonitorFilters) => MonitorFilters,
@@ -122,6 +126,28 @@ export function Dashboard() {
       active = false;
     };
   }, [filters, refreshVersion]);
+
+  useEffect(() => {
+    const refresh = () => {
+      setLoading(true);
+      setError("");
+      setRefreshVersion((version) => version + 1);
+    };
+    document.addEventListener("pulse-monitors-changed", refresh);
+    return () => document.removeEventListener("pulse-monitors-changed", refresh);
+  }, []);
+
+  useEffect(() => {
+    const nextStart = upcomingMaintenance.items
+      .map((item) => new Date(item.startsAt).getTime())
+      .filter((start) => start > Date.now())
+      .sort((left, right) => left - right)[0];
+    if (nextStart === undefined) return;
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState === "visible") maintenance.refresh();
+    }, Math.max(0, nextStart - Date.now() + 25));
+    return () => window.clearTimeout(timer);
+  }, [maintenance.refresh, upcomingMaintenance.items]);
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -319,6 +345,7 @@ export function Dashboard() {
 
         <div className="mt-7 grid gap-4 sm:grid-cols-3">
           <SummaryCard label="Matching monitors" value={String(meta.total)} />
+          <SummaryCard label="Under maintenance" value={String(maintenanceMonitorIds.size)} accent="amber" />
           <SummaryCard
             label="Email verification"
             value={user?.isEmailVerified ? "Verified" : "Not verified"}
@@ -473,6 +500,9 @@ export function Dashboard() {
           ) : (
             <div className="mt-5 space-y-3">
               {items.map((monitor) => (
+                (() => {
+                  const displayedStatus: MonitorStatus = maintenanceMonitorIds.has(monitor._id) ? "maintenance" : monitor.status;
+                  return (
                 <article
                   key={monitor._id}
                   className="rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-violet-200 hover:shadow-sm sm:p-5"
@@ -487,8 +517,8 @@ export function Dashboard() {
                         <h3 className="max-w-full truncate text-base font-semibold text-slate-900">
                           {monitor.name}
                         </h3>
-                        <Badge color={statusColor[monitor.status]} variant="soft" radius="full">
-                          {monitor.status}
+                        <Badge color={statusColor[displayedStatus]} variant="soft" radius="full">
+                          {displayedStatus === "maintenance" ? "◷ Maintenance" : displayedStatus}
                         </Badge>
                         <Badge color="gray" variant="outline">{monitor.method}</Badge>
                       </div>
@@ -560,6 +590,8 @@ export function Dashboard() {
                     </div>
                   </div>
                 </article>
+                  );
+                })()
               ))}
             </div>
           )}

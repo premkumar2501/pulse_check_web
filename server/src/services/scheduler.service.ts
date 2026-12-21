@@ -37,15 +37,13 @@ async function addImmediateJob(monitorId: string): Promise<void> {
   const jobId = `${IMMEDIATE_JOB_PREFIX}${monitorId}`;
   const existingJob = await checkQueue.getJob(jobId);
   if (existingJob) {
-    if (await existingJob.getState() === "active") return;
+    if ((await existingJob.getState()) === "active") return;
     await existingJob.remove();
   }
 
-  await checkQueue.add(
-    CHECK_JOB_NAME,
-    { monitorId } satisfies CheckJobData,
-    { jobId },
-  );
+  await checkQueue.add(CHECK_JOB_NAME, { monitorId } satisfies CheckJobData, {
+    jobId,
+  });
 }
 
 /**
@@ -111,11 +109,7 @@ export async function syncAllSchedules(): Promise<void> {
 
   const staleSchedulerMonitorIds = new Set<string>();
   const schedulerCount = await checkQueue.getJobSchedulersCount();
-  for (
-    let start = 0;
-    start < schedulerCount;
-    start += SCHEDULER_PAGE_SIZE
-  ) {
+  for (let start = 0; start < schedulerCount; start += SCHEDULER_PAGE_SIZE) {
     const schedulers = await checkQueue.getJobSchedulers(
       start,
       Math.min(start + SCHEDULER_PAGE_SIZE - 1, schedulerCount - 1),

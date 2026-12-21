@@ -43,6 +43,13 @@ export function WorkspaceNavigation({
         )}
       </Link>
       <Link
+        to="/maintenance"
+        onClick={(event) => intercept(event, "/maintenance")}
+        className={linkClass}
+      >
+        Maintenance
+      </Link>
+      <Link
         to="/settings/alerts"
         onClick={(event) => intercept(event, "/settings/alerts")}
         className={linkClass}
