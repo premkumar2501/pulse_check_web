@@ -1,0 +1,188 @@
+services:
+  mongo:
+    image: mongo:7.0
+    init: true
+    restart: unless-stopped
+    # Increase this if your local Mongo dataset or indexes need more RAM.
+    # mem_limit: 1g
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - pulsecheck
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  redis:
+    image: redis:7-alpine
+    init: true
+    restart: unless-stopped
+    # Increase this if Redis persistence and queues use more RAM.
+    # mem_limit: 512m
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in the root .env file}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in the root .env file}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in the root .env file}
+    volumes:
+      - redis_data:/data
+    networks:
+      - pulsecheck
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  api:
+    build:
+      context: ./server
+      target: runtime
+    init: true
+    restart: unless-stopped
+    # Increase this for large monitor fleets or expensive stats queries.
+    # mem_limit: 768m
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: ${DATABASE_URL:-mongodb://mongo:27017/pulsecheck}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    ports:
+      - "${API_PORT:-5000}:3000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsecheck
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    build:
+      context: ./server
+      target: runtime
+    init: true
+    restart: unless-stopped
+    # Worker memory depends on concurrency and response body sizes.
+    # mem_limit: 768m
+    command: ["npm", "run", "start:worker"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:-mongodb://mongo:27017/pulsecheck}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsecheck
+    healthcheck:
+      test: ["CMD", "node", "-e", "const net=require('node:net');const s=net.connect({host:'redis',port:6379});s.once('connect',()=>{s.end();process.exit(0)});s.once('error',()=>process.exit(1));setTimeout(()=>process.exit(1),2000).unref()"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
+      start_period: 20s
+
+  notification-worker:
+    build:
+      context: ./server
+      target: runtime
+    init: true
+    restart: unless-stopped
+    # Increase this if alert delivery concurrency is raised.
+    # mem_limit: 512m
+    command: ["npm", "run", "start:notify-worker"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:-mongodb://mongo:27017/pulsecheck}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsecheck
+    healthcheck:
+      test: ["CMD", "node", "-e", "const net=require('node:net');const s=net.connect({host:'redis',port:6379});s.once('connect',()=>{s.end();process.exit(0)});s.once('error',()=>process.exit(1));setTimeout(()=>process.exit(1),2000).unref()"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
+      start_period: 20s
+
+  rollup-worker:
+    build:
+      context: ./server
+      target: runtime
+    init: true
+    restart: unless-stopped
+    # Rollup startup performs a repair backfill; keep this service at one replica.
+    # mem_limit: 768m
+    command: ["npm", "run", "start:rollup-worker"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:-mongodb://mongo:27017/pulsecheck}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsecheck
+    healthcheck:
+      test: ["CMD", "node", "-e", "const net=require('node:net');const s=net.connect({host:'redis',port:6379});s.once('connect',()=>{s.end();process.exit(0)});s.once('error',()=>process.exit(1));setTimeout(()=>process.exit(1),2000).unref()"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
+      start_period: 20s
+
+  web:
+    build:
+      context: ./app
+      target: runtime
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:5000/api}
+    init: true
+    restart: unless-stopped
+    # Increase this if serving many static assets concurrently.
+    # mem_limit: 256m
+    ports:
+      - "${WEB_PORT:-3000}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - pulsecheck
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+networks:
+  pulsecheck:
+    driver: bridge
+
+volumes:
+  mongo_data:
+  redis_data:

@@ -38,6 +38,29 @@ export interface MonitorStats {
   }>;
 }
 
+export interface MonitorSummary {
+  total: number;
+  up: number;
+  down: number;
+  degraded: number;
+  paused: number;
+  pending: number;
+  maintenance?: number;
+  avgUptimePct30d: number | null;
+}
+
+export interface SparklinePoint {
+  responseMs: number | null;
+  success: boolean;
+}
+
+export interface SparklineResult {
+  monitorId: string;
+  points: SparklinePoint[];
+}
+
+export type SparklineMap = Record<string, SparklinePoint[]>;
+
 export type StatsRange = "24h" | "7d" | "30d";
 
 export interface CheckResultsQuery {
@@ -53,6 +76,13 @@ function monitorPath(id: string): string {
 }
 
 export const checkResultsApi = {
+  monitorSummary: () => apiClient.get<MonitorSummary>("/monitors/summary"),
+  async sparklines(ids: readonly string[]): Promise<SparklineMap> {
+    if (ids.length === 0) return {};
+    const query = new URLSearchParams({ ids: ids.join(",") });
+    const items = await apiClient.get<SparklineResult[]>(`/monitors/sparklines?${query.toString()}`);
+    return Object.fromEntries(items.map((item) => [item.monitorId, item.points]));
+  },
   async list(id: string, query: CheckResultsQuery) {
     const params = new URLSearchParams({
       page: String(query.page),

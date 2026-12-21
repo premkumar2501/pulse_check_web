@@ -1,51 +1,32 @@
-import { useEffect, useState, type FormEvent } from "react";
-import {
-  AlertDialog,
-  Badge,
-  Button,
-  Callout,
-  Dialog,
-  Text,
-} from "@radix-ui/themes";
+import { useEffect, useState } from "react";
+import { AlertDialog, Button, Callout, Dialog } from "@radix-ui/themes";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { MonitorForm } from "../components/monitor-form";
 import { WorkspaceNavigation } from "../components/workspace-navigation";
 import { useAuth } from "../context/useAuth";
 import { ApiError } from "../lib/apiClient";
-import { formatAbsoluteTime, formatRelativeTime } from "../lib/monitorFormatters";
 import { alertChannelsApi } from "../lib/alertChannelsApi";
 import { useMaintenanceWindows } from "../hooks/useMaintenanceWindows";
+import { useIncidentSummary } from "../hooks/useIncidents";
+import { useSslSummary } from "../hooks/useSsl";
+import {
+  useMonitorSummary,
+  useMonitorsList,
+  useSparklines,
+} from "../hooks/useMonitorOverview";
+import {
+  AttentionStrip,
+  FilterBar,
+  LastUpdated,
+  MonitorsTable,
+  SummaryCards,
+} from "../components/monitor-overview";
 import {
   monitorApi,
   type Monitor,
-  type MonitorFilters,
-  type MonitorStatus,
   type MonitorWriteInput,
 } from "../lib/monitorApi";
 import { CertificatesWidget } from "../components/ssl-monitoring";
-import { sslIndicatorLabel } from "../lib/sslHelpers";
-
-const initialFilters: MonitorFilters = {
-  page: 1,
-  limit: 10,
-  search: "",
-  status: "",
-  tag: "",
-  sortBy: "createdAt",
-  order: "desc",
-};
-
-const statusColor: Record<
-  MonitorStatus,
-  "blue" | "green" | "red" | "orange" | "gray"
-> = {
-  pending: "blue",
-  up: "green",
-  down: "red",
-  degraded: "orange",
-  paused: "gray",
-  maintenance: "gray",
-};
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiError
@@ -53,29 +34,32 @@ function errorMessage(error: unknown): string {
     : "Unable to reach the server. Check your connection and try again.";
 }
 
-function formatInterval(seconds: number): string {
-  if (seconds % 3600 === 0) return `Every ${seconds / 3600} hours`;
-  if (seconds % 60 === 0) return `Every ${seconds / 60} min`;
-  return `Every ${seconds} sec`;
-}
-
 export function Dashboard() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [filters, setFilters] = useState(initialFilters);
-  const [searchInput, setSearchInput] = useState("");
-  const [tagInput, setTagInput] = useState("");
-  const [statusInput, setStatusInput] = useState<MonitorStatus | "">("");
-  const [items, setItems] = useState<Monitor[]>([]);
-  const [meta, setMeta] = useState({
-    page: 1,
-    limit: 10,
+  const monitorList = useMonitorsList();
+  const { filters, updateFilters } = monitorList;
+  const items = monitorList.data?.items ?? [];
+  const meta = monitorList.data?.meta ?? {
+    page: filters.page,
+    limit: filters.limit,
     total: 0,
     totalPages: 0,
-  });
-  const [loading, setLoading] = useState(true);
-  const [refreshVersion, setRefreshVersion] = useState(0);
+  };
+  const monitorSummary = useMonitorSummary();
+  const incidentSummary = useIncidentSummary(30_000);
+  const sslSummary = useSslSummary(30_000);
+  const filterKey = JSON.stringify(filters);
+  const sparklines = useSparklines(
+    items.map((monitor) => monitor._id),
+    filterKey,
+    monitorList.loadedFilterKey === filterKey,
+  );
+  const refreshMonitorList = monitorList.refresh;
+  const refreshMonitorSummary = monitorSummary.refresh;
+  const refreshSparklines = sparklines.refresh;
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [signingOut, setSigningOut] = useState(false);
@@ -90,73 +74,65 @@ export function Dashboard() {
   const [loadingEditor, setLoadingEditor] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Monitor | null>(null);
   const [deleteError, setDeleteError] = useState("");
-  const maintenance = useMaintenanceWindows({ page: 1, limit: 50, status: "active" });
-  const upcomingMaintenance = useMaintenanceWindows({ page: 1, limit: 50, status: "upcoming" });
-  const maintenanceMonitorIds = new Set(maintenance.items.flatMap((item) => item.monitors.map((monitor) => monitor._id)));
-
-  const updateFilters = (
-    update: (current: MonitorFilters) => MonitorFilters,
-  ) => {
-    setLoading(true);
-    setError("");
-    setFilters(update);
-  };
+  const maintenance = useMaintenanceWindows({
+    page: 1,
+    limit: 50,
+    status: "active",
+  });
+  const upcomingMaintenance = useMaintenanceWindows({
+    page: 1,
+    limit: 50,
+    status: "upcoming",
+  });
+  const refreshMaintenance = maintenance.refresh;
+  const maintenanceMonitorIds = new Set(
+    maintenance.items.flatMap((item) =>
+      item.monitors.map((monitor) => monitor._id),
+    ),
+  );
 
   const reloadMonitors = () => {
-    setLoading(true);
-    setError("");
-    setRefreshVersion((version) => version + 1);
+    refreshMonitorList();
+    refreshMonitorSummary();
+    refreshSparklines();
   };
-
-  useEffect(() => {
-    let active = true;
-
-    monitorApi
-      .list(filters)
-      .then((result) => {
-        if (!active) return;
-        setItems(result.items);
-        setMeta(result.meta);
-      })
-      .catch((loadError: unknown) => {
-        if (active) setError(errorMessage(loadError));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [filters, refreshVersion]);
 
   useEffect(() => {
     const editId = searchParams.get("edit");
     if (!editId) return;
     let active = true;
-    monitorApi.get(editId).then((monitor) => {
-      if (!active) return;
-      setEditingMonitor(monitor);
-      setEditorOpen(true);
-    }).catch((loadError: unknown) => {
-      if (active) setError(errorMessage(loadError));
-    });
-    setSearchParams((current) => {
-      current.delete("edit");
-      return current;
-    }, { replace: true });
-    return () => { active = false; };
+    monitorApi
+      .get(editId)
+      .then((monitor) => {
+        if (!active) return;
+        setEditingMonitor(monitor);
+        setEditorOpen(true);
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(errorMessage(loadError));
+      });
+    setSearchParams(
+      (current) => {
+        current.delete("edit");
+        return current;
+      },
+      { replace: true },
+    );
+    return () => {
+      active = false;
+    };
   }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     const refresh = () => {
-      setLoading(true);
-      setError("");
-      setRefreshVersion((version) => version + 1);
+      refreshMonitorList();
+      refreshMonitorSummary();
+      refreshSparklines();
     };
     document.addEventListener("pulse-monitors-changed", refresh);
-    return () => document.removeEventListener("pulse-monitors-changed", refresh);
-  }, []);
+    return () =>
+      document.removeEventListener("pulse-monitors-changed", refresh);
+  }, [refreshMonitorList, refreshMonitorSummary, refreshSparklines]);
 
   useEffect(() => {
     const nextStart = upcomingMaintenance.items
@@ -164,11 +140,14 @@ export function Dashboard() {
       .filter((start) => start > Date.now())
       .sort((left, right) => left - right)[0];
     if (nextStart === undefined) return;
-    const timer = window.setTimeout(() => {
-      if (document.visibilityState === "visible") maintenance.refresh();
-    }, Math.max(0, nextStart - Date.now() + 25));
+    const timer = window.setTimeout(
+      () => {
+        if (document.visibilityState === "visible") refreshMaintenance();
+      },
+      Math.max(0, nextStart - Date.now() + 25),
+    );
     return () => window.clearTimeout(timer);
-  }, [maintenance.refresh, upcomingMaintenance.items]);
+  }, [refreshMaintenance, upcomingMaintenance.items]);
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -185,17 +164,6 @@ export function Dashboard() {
         },
       });
     }
-  };
-
-  const applyFilters = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    updateFilters((current) => ({
-      ...current,
-      page: 1,
-      search: searchInput,
-      tag: tagInput,
-      status: statusInput,
-    }));
   };
 
   const openCreate = () => {
@@ -227,7 +195,11 @@ export function Dashboard() {
     setAssignmentError("");
     setEditorOpen(false);
     setEditingMonitor(undefined);
-    setNotice(isNew ? "Monitor created and alert channels attached." : "Monitor updated.");
+    setNotice(
+      isNew
+        ? "Monitor created and alert channels attached."
+        : "Monitor updated.",
+    );
     if (isNew) updateFilters((current) => ({ ...current, page: 1 }));
     else reloadMonitors();
   };
@@ -320,14 +292,17 @@ export function Dashboard() {
     }
   };
 
-  const totalPages = meta.totalPages;
-
   return (
     <main className="min-h-screen bg-[#f7f8fc]">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
-          <Link to="/" className="flex items-center gap-2 text-lg font-bold tracking-tight text-slate-900">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-700 text-sm text-white">P</span>
+          <Link
+            to="/"
+            className="flex items-center gap-2 text-lg font-bold tracking-tight text-slate-900"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-700 text-sm text-white">
+              P
+            </span>
             Pulse<span className="-ml-2 text-violet-700">Check</span>
           </Link>
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -350,308 +325,170 @@ export function Dashboard() {
           <div>
             <p className="text-sm font-semibold text-violet-700">MONITORING</p>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">
-              Good to see you, {user?.name}
+              Monitors
             </h1>
             <p className="mt-2 text-slate-600">
-              Manage and review the health checks for your APIs.
+              Monitor API health, recent response trends, and account activity.
             </p>
           </div>
-          <Button
-            onClick={openCreate}
-            className="!h-11 !cursor-pointer !bg-violet-700 !px-5 hover:!bg-violet-800"
-          >
-            <span className="mr-1 text-lg leading-none">+</span> New monitor
-          </Button>
-        </div>
-
-        <div className="mt-7 grid gap-4 sm:grid-cols-3">
-          <SummaryCard label="Matching monitors" value={String(meta.total)} />
-          <SummaryCard label="Under maintenance" value={String(maintenanceMonitorIds.size)} accent="amber" />
-          <SummaryCard
-            label="Email verification"
-            value={user?.isEmailVerified ? "Verified" : "Not verified"}
-            accent={user?.isEmailVerified ? "green" : "amber"}
-          />
-          <SummaryCard label="Account" value={user?.email ?? "—"} />
-        </div>
-
-        <CertificatesWidget />
-
-        <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <form
-            onSubmit={applyFilters}
-            className="grid gap-3 md:grid-cols-[minmax(12rem,1fr)_12rem_12rem_auto_auto]"
-          >
-            <label className="space-y-1.5">
-              <Text as="span" size="1" weight="medium" color="gray">Search monitors</Text>
-              <input
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
-                placeholder="Search by name"
-                value={searchInput}
-                onChange={(event) => setSearchInput(event.target.value)}
-              />
-            </label>
-            <label className="space-y-1.5">
-              <Text as="span" size="1" weight="medium" color="gray">Status</Text>
-              <select
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
-                value={statusInput}
-                onChange={(event) =>
-                  setStatusInput(event.target.value as MonitorStatus | "")
-                }
-              >
-                <option value="">All statuses</option>
-                <option value="pending">Pending</option>
-                <option value="up">Up</option>
-                <option value="down">Down</option>
-                <option value="degraded">Degraded</option>
-                <option value="paused">Paused</option>
-                <option value="maintenance">Maintenance</option>
-              </select>
-            </label>
-            <label className="space-y-1.5">
-              <Text as="span" size="1" weight="medium" color="gray">Tag</Text>
-              <input
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
-                placeholder="production"
-                value={tagInput}
-                onChange={(event) => setTagInput(event.target.value)}
-              />
-            </label>
-            <label className="space-y-1.5">
-              <Text as="span" size="1" weight="medium" color="gray">Sort by</Text>
-              <select
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
-                value={filters.sortBy}
-                onChange={(event) =>
-                  updateFilters((current) => ({
-                    ...current,
-                    page: 1,
-                    sortBy: event.target.value as MonitorFilters["sortBy"],
-                  }))
-                }
-              >
-                <option value="createdAt">Created date</option>
-                <option value="name">Name</option>
-                <option value="status">Status</option>
-              </select>
-            </label>
-            <div className="flex items-end gap-2">
-              <Button type="submit" className="!h-[42px] !cursor-pointer !bg-violet-700 hover:!bg-violet-800">
-                Filter
-              </Button>
-              <Button
-                type="button"
-                variant="soft"
-                color="gray"
-                className="!h-[42px] !cursor-pointer"
-                onClick={() => {
-                  setSearchInput("");
-                  setTagInput("");
-                  setStatusInput("");
-                  updateFilters(() => ({ ...initialFilters }));
-                }}
-              >
-                Clear
-              </Button>
-            </div>
-          </form>
-
-          <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-5">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">Your monitors</h2>
-              <p className="mt-1 text-sm text-slate-500">
-                {meta.total} {meta.total === 1 ? "monitor" : "monitors"} match your filters
-              </p>
-            </div>
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-500">
-              Order
-              <select
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-700"
-                value={filters.order}
-                onChange={(event) =>
-                  updateFilters((current) => ({
-                    ...current,
-                    page: 1,
-                    order: event.target.value as MonitorFilters["order"],
-                  }))
-                }
-              >
-                <option value="desc">Newest first</option>
-                <option value="asc">Oldest first</option>
-              </select>
-            </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <LastUpdated
+              updatedAt={monitorSummary.updatedAt}
+              refreshing={
+                refreshing || monitorSummary.fetching || monitorList.fetching
+              }
+              onRefresh={() => {
+                setRefreshing(true);
+                reloadMonitors();
+                incidentSummary.refresh();
+                sslSummary.refresh();
+                window.setTimeout(() => setRefreshing(false), 800);
+              }}
+            />
+            <Button
+              onClick={openCreate}
+              className="!h-11 !cursor-pointer !bg-violet-700 !px-5 hover:!bg-violet-800"
+            >
+              <span className="mr-1 text-lg leading-none">+</span> New monitor
+            </Button>
           </div>
-
-          {error && (
-            <Callout.Root color="red" className="mt-5">
-              <Callout.Text>{error}</Callout.Text>
-            </Callout.Root>
-          )}
-          {notice && (
-            <Callout.Root color="green" className="mt-5">
-              <Callout.Text>{notice}</Callout.Text>
-            </Callout.Root>
-          )}
-
-          {loading ? (
-            <div className="py-16 text-center text-sm text-slate-500">
-              Loading your monitors...
-            </div>
-          ) : items.length === 0 ? (
-            <div className="my-8 rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 px-6 py-14 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-100 text-xl text-violet-700">
-                ◉
-              </div>
-              <h3 className="mt-4 text-base font-semibold text-slate-900">
-                {meta.total === 0 ? "No monitors yet" : "No matching monitors"}
-              </h3>
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
-                {meta.total === 0
-                  ? "Create your first monitor to start checking an API endpoint."
-                  : "Try changing the search or filters to find another monitor."}
-              </p>
-              {meta.total === 0 && (
-                <Button
-                  onClick={openCreate}
-                  className="!mt-5 !cursor-pointer !bg-violet-700 hover:!bg-violet-800"
-                >
-                  Create a monitor
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="mt-5 space-y-3">
-              {items.map((monitor) => (
-                (() => {
-                  const displayedStatus: MonitorStatus = maintenanceMonitorIds.has(monitor._id) ? "maintenance" : monitor.status;
-                  return (
-                <article
-                  key={monitor._id}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-violet-200 hover:shadow-sm sm:p-5"
-                >
-                  <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 text-left"
-                      onClick={() => navigate(`/dashboard/monitors/${encodeURIComponent(monitor._id)}`)}
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="max-w-full truncate text-base font-semibold text-slate-900">
-                          {monitor.name}
-                        </h3>
-                        <Badge color={statusColor[displayedStatus]} variant="soft" radius="full">
-                          {displayedStatus === "maintenance" ? "◷ Maintenance" : displayedStatus}
-                        </Badge>
-                        <Badge color="gray" variant="outline">{monitor.method}</Badge>
-                        {monitor.ssl?.enabled && sslIndicatorLabel(monitor.ssl.status) && <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-950" title={`SSL certificate ${monitor.ssl.status}`}><span aria-hidden="true">⚠</span><span>{sslIndicatorLabel(monitor.ssl.status)}</span></span>}
-                      </div>
-                      <p className="mt-1.5 truncate text-sm text-slate-500">{monitor.url}</p>
-                      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500">
-                        <span>{formatInterval(monitor.intervalSec)}</span>
-                        <span>
-                          {monitor.lastResponseMs === undefined
-                            ? "No response time yet"
-                            : `${monitor.lastResponseMs} ms`}
-                        </span>
-                        <span title={formatAbsoluteTime(monitor.lastCheckedAt)}>
-                          Last check: {formatRelativeTime(monitor.lastCheckedAt)}
-                        </span>
-                      </div>
-                      {monitor.tags.length > 0 && (
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {monitor.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </button>
-                    <div className="flex flex-wrap gap-2 lg:justify-end">
-                      <Button
-                        variant="soft"
-                        color="gray"
-                        onClick={() => navigate(`/dashboard/monitors/${encodeURIComponent(monitor._id)}`)}
-                        className="!cursor-pointer"
-                      >
-                        Results
-                      </Button>
-                      <Button
-                        variant="soft"
-                        color="violet"
-                        onClick={() => void openEdit(monitor)}
-                        disabled={loadingEditor || workingMonitorId === monitor._id}
-                        className="!cursor-pointer"
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        variant="soft"
-                        color={monitor.isPaused ? "green" : "amber"}
-                        onClick={() => void changeMonitorState(monitor)}
-                        disabled={workingMonitorId === monitor._id}
-                        className="!cursor-pointer"
-                      >
-                        {workingMonitorId === monitor._id
-                          ? "Working..."
-                          : monitor.isPaused
-                            ? "Resume"
-                            : "Pause"}
-                      </Button>
-                      <Button
-                        variant="soft"
-                        color="red"
-                        onClick={() => setDeleteTarget(monitor)}
-                        disabled={workingMonitorId === monitor._id}
-                        className="!cursor-pointer"
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                  </div>
-                </article>
-                  );
-                })()
-              ))}
-            </div>
-          )}
-
-          {!loading && totalPages > 1 && (
-            <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-5">
-              <p className="text-sm text-slate-500">
-                Page {meta.page} of {totalPages}
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  variant="soft"
-                  color="gray"
-                  disabled={meta.page <= 1}
-                  onClick={() =>
-                    updateFilters((current) => ({ ...current, page: current.page - 1 }))
-                  }
-                  className="!cursor-pointer"
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="soft"
-                  color="gray"
-                  disabled={meta.page >= totalPages}
-                  onClick={() =>
-                    updateFilters((current) => ({ ...current, page: current.page + 1 }))
-                  }
-                  className="!cursor-pointer"
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          )}
         </div>
+
+        {error && (
+          <Callout.Root color="red" className="mt-5">
+            <Callout.Text>{error}</Callout.Text>
+          </Callout.Root>
+        )}
+        {notice && (
+          <Callout.Root color="green" className="mt-5">
+            <Callout.Text>{notice}</Callout.Text>
+          </Callout.Root>
+        )}
+        {monitorSummary.error && (
+          <div
+            role="alert"
+            className="mt-5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"
+          >
+            Could not load monitor summary.{" "}
+            <button
+              type="button"
+              className="min-h-11 font-semibold underline"
+              onClick={monitorSummary.refresh}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        <div className="mt-6">
+          <SummaryCards
+            summary={monitorSummary.data}
+            loading={monitorSummary.loading}
+            filters={filters}
+            onStatus={(status) =>
+              updateFilters((current) => ({ ...current, status, page: 1 }))
+            }
+            onClearStatus={() =>
+              updateFilters((current) => ({ ...current, status: "", page: 1 }))
+            }
+          />
+        </div>
+        <AttentionStrip
+          summary={monitorSummary.data}
+          incidents={incidentSummary.data}
+          ssl={sslSummary.data}
+          onStatus={(status) =>
+            updateFilters((current) => ({ ...current, status, page: 1 }))
+          }
+        />
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+            <p className="text-slate-600">Email verification</p>
+            <p className="mt-1 font-semibold text-slate-950">
+              {user?.isEmailVerified ? "Verified" : "Not verified"}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+            <p className="text-slate-600">Account</p>
+            <p
+              className="mt-1 truncate font-semibold text-slate-950"
+              title={user?.email}
+            >
+              {user?.email ?? "—"}
+            </p>
+          </div>
+        </div>
+        <CertificatesWidget summary={sslSummary} />
+        <section
+          className="mt-8 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+          aria-labelledby="monitor-list-title"
+        >
+          <div className="mb-5">
+            <h2
+              id="monitor-list-title"
+              className="text-lg font-semibold text-slate-950"
+            >
+              Monitors
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Search, filter, and review recent check activity.
+            </p>
+          </div>
+          <FilterBar
+            key={`${filters.search}|${filters.tag}`}
+            filters={filters}
+            updateFilters={updateFilters}
+            onClear={() =>
+              updateFilters(() => ({
+                page: 1,
+                limit: 10,
+                search: "",
+                status: "",
+                tag: "",
+                sortBy: "createdAt",
+                order: "desc",
+              }))
+            }
+          />
+          <div className="mt-5">
+            <MonitorsTable
+              items={items}
+              total={meta.total}
+              filters={filters}
+              loading={monitorList.loading}
+              error={monitorList.error}
+              onRetry={monitorList.refresh}
+              sparklines={sparklines.data}
+              sparkLoading={sparklines.loading}
+              sparkError={sparklines.error}
+              onSparkRetry={sparklines.refresh}
+              onClearFilters={() =>
+                updateFilters(() => ({
+                  page: 1,
+                  limit: 10,
+                  search: "",
+                  status: "",
+                  tag: "",
+                  sortBy: "createdAt",
+                  order: "desc",
+                }))
+              }
+              onCreate={openCreate}
+              onPageChange={(page) =>
+                updateFilters((current) => ({ ...current, page }))
+              }
+              onEdit={(monitor) => void openEdit(monitor)}
+              onToggle={(monitor) => void changeMonitorState(monitor)}
+              onDelete={(monitor) => setDeleteTarget(monitor)}
+              workingMonitorId={workingMonitorId}
+              disabledActions={loadingEditor}
+              displayedStatus={(monitor) =>
+                maintenanceMonitorIds.has(monitor._id)
+                  ? "maintenance"
+                  : monitor.status
+              }
+            />
+          </div>
+        </section>
       </section>
 
       <Dialog.Root
@@ -666,22 +503,32 @@ export function Dashboard() {
         }}
       >
         <Dialog.Content maxWidth="720px">
-          <Dialog.Title>{editingMonitor ? "Edit monitor" : "Create a monitor"}</Dialog.Title>
+          <Dialog.Title>
+            {editingMonitor ? "Edit monitor" : "Create a monitor"}
+          </Dialog.Title>
           <Dialog.Description size="2" mb="4" color="gray">
-            Configure the endpoint, schedule, expected response, and request options.
+            Configure the endpoint, schedule, expected response, and request
+            options.
           </Dialog.Description>
           {pendingChannelAssignment && (
             <Callout.Root color="amber" className="mb-4">
               <Callout.Text>
-                The monitor has been saved, but its alert channels were not attached.
-                {assignmentError && <span className="mt-1 block">{assignmentError}</span>}
+                The monitor has been saved, but its alert channels were not
+                attached.
+                {assignmentError && (
+                  <span className="mt-1 block">{assignmentError}</span>
+                )}
                 <Button
                   type="button"
                   onClick={() => void retryChannelAssignment()}
-                  disabled={workingMonitorId === pendingChannelAssignment.monitorId}
+                  disabled={
+                    workingMonitorId === pendingChannelAssignment.monitorId
+                  }
                   className="!mt-2 !min-h-11 !cursor-pointer !bg-amber-800 hover:!bg-amber-900"
                 >
-                  {workingMonitorId === pendingChannelAssignment.monitorId ? "Retrying…" : "Retry channel assignment"}
+                  {workingMonitorId === pendingChannelAssignment.monitorId
+                    ? "Retrying…"
+                    : "Retry channel assignment"}
                 </Button>
               </Callout.Text>
             </Callout.Root>
@@ -713,8 +560,8 @@ export function Dashboard() {
         <AlertDialog.Content maxWidth="450px">
           <AlertDialog.Title>Delete monitor?</AlertDialog.Title>
           <AlertDialog.Description size="2">
-            This will permanently delete{" "}
-            <strong>{deleteTarget?.name}</strong> and remove its scheduled check.
+            This will permanently delete <strong>{deleteTarget?.name}</strong>{" "}
+            and remove its scheduled check.
           </AlertDialog.Description>
           {deleteError && (
             <Callout.Root color="red" className="mt-4">
@@ -741,30 +588,5 @@ export function Dashboard() {
         </AlertDialog.Content>
       </AlertDialog.Root>
     </main>
-  );
-}
-
-function SummaryCard({
-  label,
-  value,
-  accent = "violet",
-}: {
-  label: string;
-  value: string;
-  accent?: "violet" | "green" | "amber";
-}) {
-  const accentClass = {
-    violet: "bg-violet-50 text-violet-700",
-    green: "bg-emerald-50 text-emerald-700",
-    amber: "bg-amber-50 text-amber-700",
-  }[accent];
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <p className="text-sm font-medium text-slate-500">{label}</p>
-      <p className={`mt-3 inline-flex max-w-full truncate rounded-lg px-2.5 py-1.5 text-sm font-semibold ${accentClass}`}>
-        {value}
-      </p>
-    </div>
   );
 }
