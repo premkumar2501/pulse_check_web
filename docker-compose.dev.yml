@@ -13,8 +13,8 @@ services:
     command: ["npm", "run", "dev"]
     environment:
       NODE_ENV: development
-      APP_URL: http://localhost:5173
-      CORS_ORIGINS: http://localhost:5173
+      APP_URL: https://pulse-check-web-xi.vercel.app/
+      CORS_ORIGINS: https://pulse-check-web-xi.vercel.app
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_USER: pulsecheck
